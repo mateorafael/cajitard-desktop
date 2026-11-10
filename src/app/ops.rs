@@ -97,7 +97,33 @@ impl App {
     }
     pub fn print_sale(&self, id: &str) -> String {
         let es = self.lang == "es"; let cols = if self.paper() >= 80 { 48 } else { 32 };
-        match receipt::load(&self.conn, id, es, &|k| i18n::t(&self.lang, k)) { Ok(d) => self.print_blocks(&receipt::blocks(&d, cols, es)), Err(e) => format!("{}: {e}", self.t("print_failed")) }
+        match receipt::load(&self.conn, id, es, &|k| i18n::t(&self.lang, k)) {
+            Ok(d) => {
+                let mut b = receipt::blocks(&d, cols, es);
+                if let Some(l) = self.logo_raster(self.paper()) { b.insert(0, l); }
+                let r = self.print_blocks(&b);
+                if r == self.t("printed") { let _ = crate::ecf::processor::EcfProcessor::mark_delivered(&self.conn, id); } // the customer has the signed RI: a later correction needs a Nota de Crédito
+                r
+            }
+            Err(e) => format!("{}: {e}", self.t("print_failed")),
+        }
+    }
+    // ---------- receipt logo (logo.png in the data folder, like Android filesDir/logo.png) ----------
+    pub fn logo_path(&self) -> PathBuf { self.data_dir.join("logo.png") }
+    pub fn save_logo(&self, src: &Path) -> Result<()> {
+        let img = image::ImageReader::open(src)?.with_guessed_format()?.decode()?;
+        let img = if img.width() > 1024 { img.resize(1024, 1024, image::imageops::FilterType::Triangle) } else { img };
+        img.save_with_format(self.logo_path(), image::ImageFormat::Png)?; Ok(())
+    }
+    pub fn logo_image(&self) -> Option<Image> { Image::load_from_path(&self.logo_path()).ok().filter(|_| self.logo_path().exists()) }
+    /// ReceiptLoader.logo: at most 256 px wide on 58 mm (384 on 80 mm), transparent = white, luminance threshold.
+    pub fn logo_raster(&self, paper_mm: u32) -> Option<Block> {
+        let src = image::open(self.logo_path()).ok()?.to_rgba8();
+        let max_w = if paper_mm >= 80 { 384 } else { 256 };
+        let w = (max_w.min(src.width()) / 8 * 8).max(8); let h = ((src.height() as f32 * w as f32 / src.width() as f32) as u32).max(1);
+        let bm = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
+        let gray: Vec<u8> = bm.pixels().map(|p| if p[3] < 128 { 255 } else { ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8 }).collect();
+        Some(EscPos::to_raster(&gray, w, h))
     }
     pub fn test_print(&self) -> String {
         self.print_blocks(&[Block::center_bold("CajitaRD"), Block::center("Prueba de impresión / Test print"), Block::center("ñ á é í ó ú ¿ ¡ RD$"), Block::Rule,
@@ -632,6 +658,7 @@ impl App {
         let host = repos::setting(&self.conn, "printer.host").unwrap_or_default();
         pr.set_can_test(match m { 1 => !name.is_empty(), 2 => !host.trim().is_empty(), _ => true });
         pr.set_msg(ss(&self.ops.pr_msg));
+        let logo = self.logo_image(); pr.set_has_logo(logo.is_some()); pr.set_logo(logo.unwrap_or_default());
     }
 }
 
@@ -803,6 +830,8 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pr, on_refresh, |a, ui| { a.ops.printers = transport::list(); });
     on!(Pr, on_host_edited, |a, ui, h: SharedString| { let _ = repos::set_setting(&a.conn, "printer.host", Some(h.trim()).filter(|s| !s.is_empty())); });
     on!(Pr, on_test, |a, ui| { a.ops.pr_msg = a.test_print(); });
+    { let p = plat.clone(); on!(Pr, on_pick_logo, |a, ui| { if let Some(f) = (p.pick_image)() { a.ops.pr_msg = match a.save_logo(&f) { Ok(()) => a.t("saved"), Err(e) => format!("Logo: {e}") }; } }); }
+    on!(Pr, on_remove_logo, |a, ui| { let _ = std::fs::remove_file(a.logo_path()); a.ops.pr_msg = a.t("saved"); }); 
 
     // Live screens (hold badge, today's sales) refresh every 15 s.
     let t_app = app.clone(); let t_w = w.clone();

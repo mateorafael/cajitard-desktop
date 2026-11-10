@@ -6,6 +6,8 @@ pub enum Block {
     Pair2 { left: String, right: String, bold: bool },
     Rule,
     Qr { data: String, module: u8 },
+    /// 1-bit image (the business logo), row-major, MSB = leftmost pixel, `width_px` a multiple of 8.
+    Raster { width_px: u32, height_px: u32, bits: Vec<u8> },
     Feed,
     Cut,
 }
@@ -53,11 +55,22 @@ impl EscPos {
                 }
                 Block::Rule => { self.b(&[0x1B, 0x61, 0]); let r = "-".repeat(self.cols); self.text_bytes(&r); self.b(&[0x0A]); }
                 Block::Qr { data, module } => { self.b(&[0x1B, 0x61, 1]); self.qr(data, *module); self.b(&[0x0A]); self.b(&[0x1B, 0x61, 0]); }
+                Block::Raster { width_px, height_px, bits } => {
+                    let xb = width_px / 8;
+                    self.b(&[0x1B, 0x61, 1]); self.b(&[0x1D, 0x76, 0x30, 0x00, (xb & 0xFF) as u8, (xb >> 8) as u8, (height_px & 0xFF) as u8, (height_px >> 8) as u8]);
+                    self.b(bits); self.b(&[0x0A]); self.b(&[0x1B, 0x61, 0]);
+                }
                 Block::Feed => self.b(&[0x1B, 0x64, 3]),
                 Block::Cut => { self.b(&[0x1B, 0x64, 3]); self.b(&[0x1D, 0x56, 0x42, 0x00]); }
             }
         }
         self.out
+    }
+    /// Threshold grayscale (0..255, row-major) into a GS v 0 raster (EscPos.toRaster).
+    pub fn to_raster(gray: &[u8], w: u32, h: u32) -> Block {
+        let wb = w.div_ceil(8); let mut bits = vec![0u8; (wb * h) as usize];
+        for y in 0..h { for x in 0..w { if gray[(y * w + x) as usize] < 128 { bits[(y * wb + x / 8) as usize] |= 0x80 >> (x % 8); } } }
+        Block::Raster { width_px: wb * 8, height_px: h, bits }
     }
     /// GS ( k: model 2, module size, error correction M, store, print.
     fn qr(&mut self, data: &str, module: u8) {
@@ -73,6 +86,12 @@ impl EscPos {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn raster_logo_is_gs_v_0() {
+        let r = EscPos::to_raster(&[0, 255, 0, 255, 255, 255, 255, 255, 255, 0], 10, 1);
+        assert_eq!(Block::Raster { width_px: 16, height_px: 1, bits: vec![0b1010_0000, 0b0100_0000] }, r);
+        let b = EscPos::new(58).encode(&[r]);
+        assert!(b.windows(8).any(|w| w == [0x1D, 0x76, 0x30, 0, 2, 0, 1, 0]));
+    }
     #[test] fn pair_pads_and_truncates() {
         let e = EscPos::new(58);
         assert_eq!(32, e.pair("Café", "354.00").chars().count());

@@ -7,6 +7,8 @@ export global Rcpt {
     in property <string> text2;
     in property <image> qr;
     in property <bool> has-qr;
+    in property <image> logo;
+    in property <bool> has-logo;
     in property <string> note;
     in property <bool> note-warn;
     in property <string> msg;
@@ -29,6 +31,8 @@ export component ReceiptScreen inherits Rectangle {
                     Flickable {
                         content-height: rc.preferred-height + 48px;
                         rc := VerticalLayout { x: 24px; y: 24px; width: parent.width - 48px; alignment: start;
+                            if Rcpt.has-logo: HorizontalLayout { alignment: center; padding-bottom: 6px;
+                                Image { source: Rcpt.logo; height: 72px; width: 200px; image-fit: contain; } }
                             rt := Text { text: Rcpt.text; font-family: "Roboto Mono"; font-size: 15px; color: C.ink; }
                             if Rcpt.has-qr: HorizontalLayout { alignment: center; padding-top: 4px; padding-bottom: 4px;
                                 Image { source: Rcpt.qr; width: 150px; height: 150px; image-rendering: pixelated; } }

@@ -174,8 +174,13 @@ fn main() -> anyhow::Result<()> {
     wz.invoke_next(); shot(&window, &out, "40-dgii-listo.png");
     wz.invoke_finish();
 
+    // 43) printer with a business logo (the logo also goes on the receipt below)
+    state.borrow().save_logo(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/img/logo_fg.png")))?;
+    { let a = state.borrow(); let r = a.logo_raster(58); assert!(matches!(r, Some(cajitard::print::escpos::Block::Raster { width_px: 256, .. }))); }
+    ui.global::<Mn>().invoke_back(); pos.invoke_menu(); mn.invoke_open("printer".into()); shot(&window, &out, "43-impresora-logo.png"); ui.global::<Pr>().invoke_back();
+
     // 41–42) a sale after setup: signed right away → receipt with the DGII QR + security code, and the factura detail
-    ui.global::<Mn>().invoke_back(); pos.invoke_back_to_all();
+    mn.invoke_back(); pos.invoke_back_to_all();
     let ids: Vec<String> = state.borrow().items.iter().map(|i| i.id.clone()).collect();
     for id in ids.iter().take(2) { pos.invoke_tap_tile(1, id.clone().into()); }
     pos.invoke_pay(); ui.global::<Co>().invoke_quick(0); ui.global::<Co>().invoke_finish();

@@ -102,7 +102,11 @@ export global Pr {
     in-out property <string> host;
     in property <bool> can-test;
     in property <string> msg;
+    in property <bool> has-logo;
+    in property <image> logo;
     callback back();
+    callback pick-logo();
+    callback remove-logo();
     callback set-paper(int);
     callback set-mode(int);
     callback pick(int);
@@ -414,7 +418,14 @@ export component PrinterScreen inherits Rectangle {
                 HorizontalLayout { spacing: 8px;
                     Seg { text: "58 mm"; on: Pr.paper == 58; clicked => { Pr.set-paper(58); } }
                     Seg { text: "80 mm"; on: Pr.paper == 80; clicked => { Pr.set-paper(80); } } }
-                Bubble { text: "🖨 " + T.t("test_print"); enabled: Pr.can-test; clicked => { Pr.test(); } }
+                Section { text: T.t("logo"); }
+                if Pr.has-logo: HorizontalLayout { alignment: start;
+                    Rectangle { width: 260px; height: 120px; background: white; border-radius: 12px; border-width: 1px; border-color: C.line;
+                        Image { source: Pr.logo; width: 240px; height: 100px; image-fit: contain; } } }
+                HorizontalLayout { spacing: 8px; alignment: start;
+                    Outline { text: T.t("choose_logo"); icon: Icons.photo-library; has-icon: true; clicked => { Pr.pick-logo(); } }
+                    if Pr.has-logo: Outline { text: T.t("remove_logo"); icon: Icons.delete-outline; has-icon: true; fg: C.danger; clicked => { Pr.remove-logo(); } } }
+                Bubble { text: T.t("test_print"); icon: Icons.print; has-icon: true; enabled: Pr.can-test; clicked => { Pr.test(); } }
                 if Pr.msg != "": Para { text: Pr.msg; color: C.warn; }
             }
         }

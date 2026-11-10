@@ -267,7 +267,7 @@ export component DgiiWizardScreen inherits Rectangle {
                 if Wz.key == "recibir": VerticalLayout { spacing: 10px;
                     if Wz.relay-state != "": Rectangle { min-height: rs.preferred-height + 20px; border-radius: 14px; background: Tn.c(Wz.relay-tone);
                         rs := Text { x: 16px; width: parent.width - 32px; text: Wz.relay-state; color: white; font-size: 18px; font-weight: 700; wrap: word-wrap; } }
-                    Section { text: "📥 " + T.t("relay_title"); }
+                    Section { text: T.t("relay_title"); }
                     Para { text: T.t("relay_help"); }
                     if !Wz.has-cert: Warn { text: T.t("relay_need_cert"); }
                     if !Wz.paired: VerticalLayout { spacing: 10px;
@@ -292,7 +292,7 @@ export component DgiiWizardScreen inherits Rectangle {
                         Para { text: T.t("wz_paste_note"); color: C.muted; } } }
                 // ---- 12 prueba ----
                 if Wz.key == "prueba": VerticalLayout { spacing: 10px;
-                    Bubble { text: "📡 " + T.t("test_connection"); min-h: 96px; enabled: !Wz.testing; icon: Icons.wifi-tethering; has-icon: true; clicked => { Wz.test(); } }
+                    Bubble { text: T.t("test_connection"); min-h: 96px; enabled: !Wz.testing; icon: Icons.wifi-tethering; has-icon: true; clicked => { Wz.test(); } }
                     if Wz.testing: Para { text: T.t("testing"); }
                     if Wz.has-test: Text { text: Wz.test-ok ? "✓ " + T.t("test_ok") : "✕ " + T.t("test_fail"); font-size: 24px; font-weight: 700; color: Wz.test-ok ? C.ok : C.danger; wrap: word-wrap; }
                     for l in Wz.test-lines: Para { text: l; font-size: 18px; }

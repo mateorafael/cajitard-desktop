@@ -366,6 +366,7 @@ impl App {
         let qr = data.as_ref().and_then(|d| d.qr_url.as_deref()).and_then(|u| qr_image(u, 4));
         let (top, bottom) = match text.split_once("[QR]\n") { Some((a, b)) if qr.is_some() => (a.trim_end_matches(' ').to_string(), b.to_string()), _ => (text.clone(), String::new()) };
         rc.set_text(ss(top)); rc.set_text2(ss(bottom)); rc.set_has_qr(qr.is_some()); rc.set_qr(qr.unwrap_or_default());
+        let logo = self.logo_image(); rc.set_has_logo(logo.is_some()); rc.set_logo(logo.unwrap_or_default());
         match data {
             Some(d) if d.encf.is_none() => { rc.set_note(ss(self.t("receipt_pending_note"))); rc.set_note_warn(true); }
             Some(d) => { rc.set_note(ss(format!("e-NCF {} · {}: {}", d.encf.unwrap_or_default(), self.t("state"), self.t(&format!("st_{}", d.ecf_state.unwrap_or_default()))))); rc.set_note_warn(false); }
@@ -447,7 +448,8 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     }); }
     // receipt
     on!(Rcpt, on_new_sale, |a| { a.home(); a.sel = None; });
-    { let c = copy.clone(); on!(Rcpt, on_copy, |a| { let (t, _) = a.receipt_text(); c(&t); a.receipt_msg = a.t("copied"); }); }
+    { let c = copy.clone(); on!(Rcpt, on_copy, |a| { let (t, _) = a.receipt_text(); c(&t); a.receipt_msg = a.t("copied");
+        if let Some(id) = &a.last_sale { let _ = crate::ecf::processor::EcfProcessor::mark_delivered(&a.conn, id); } }); } // shared = delivered (Android "Compartir")
     // menu / about
     on!(Mn, on_back, |a| { a.back(); });
     let app_u = app.clone(); let w_u = w.clone();
