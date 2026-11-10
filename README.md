@@ -61,6 +61,15 @@ Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) ju
 - Ajustes (idioma, propina legal, textos del recibo, tiempo para corregir) e Impuestos (explicación y cambio de tasa)
 - Impresión: impresora del sistema, ESC/POS por USB (RAW) y por red (puerto 9100), 58/80 mm
 
-**Próximas fases:**
-- asistente DGII y e-CF completo: XMLDSig, XSD, semilla/token, RFCE y envío por el relay, con el certificado guardado en el llavero del sistema
-- dibujitos para productos, logo en el recibo impreso, cámara, ver QR de la factura
+**Fase 3 (lista, 0.3.0):**
+- Asistente DGII de 13 pasos (Menú → Configurar DGII), igual al de Android: camino directo primero, explicado fácil
+- e-CF completo, portado 1:1 con los mismos tests: firma XMLDSig, validación XSD oficial, semilla/token, E31/E32/E33/E34, RFCE (resumen de consumo < RD$250 000), espera de 30 min antes de enviar, envío directo o por el relay (ambiente TEST)
+- El certificado (.p12) y los tokens se guardan en el llavero del sistema (Credential Manager en Windows, Keychain en Mac); nunca en archivos
+- QR de la DGII y código de seguridad en el recibo y en la factura
+- Logo del negocio en el recibo (imagen ESC/POS, 256 px en 58 mm / 384 px en 80 mm)
+- Tests: `cargo test --no-default-features --lib` (usa `java tools/EcfCheck.java` como oráculo de XSD y XMLDSig). Prueba local del relay: `cargo build --no-default-features --example relay_e2e && node tools/relay-e2e.mjs ../cajitard-relay`
+
+**Pendiente:**
+- Verificar contra la DGII real (TESTECF/CERTECF) con un certificado de verdad
+- La impresora del sistema imprime el recibo como texto (sin imagen de QR ni logo); las térmicas ESC/POS sí los imprimen
+- dibujitos para productos, cámara, pantalla de ayuda
