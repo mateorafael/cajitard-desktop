@@ -123,7 +123,7 @@ mod tests {
         let b = pdf("CajitaRD · Marzo", &vec![("Resumen".into(), rows)]);
         let s = String::from_utf8_lossy(&b);
         assert!(s.starts_with("%PDF-1.4")); assert!(s.ends_with("%%EOF\n")); assert!(s.contains("/Count 3"));
-        assert!(b.windows(4).any(|w| w == b"\xF1\\)")); // ñ in WinAnsi, ')' escaped
+        assert!(b.windows(3).any(|w| w == b"\xF1\\)")); // ñ in WinAnsi, ')' escaped
         let at: usize = s.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
         assert_eq!(&b[at..at + 4], b"xref");
     }
