@@ -14,6 +14,19 @@ fn data_dir() -> PathBuf {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    // `--self-test`: no window; migrates a throwaway DB, runs a sale end to end and exits 0 (used by CI and install checks).
+    if args.iter().any(|a| a == "--self-test" || a == "--version") {
+        let tmp = std::env::temp_dir().join(format!("cajitard-selftest-{}", std::process::id()));
+        let mut a = App::with_conn(cajitard::data::db::open_memory()?, &tmp)?;
+        cajitard::data::repos::load_demo(&mut a.conn)?; a.reload()?;
+        let id = a.items[0].id.clone(); a.add_item(&id, 1000); a.start_checkout(); a.quick(0);
+        let sale = a.finish()?;
+        let (txt, _) = a.receipt_text();
+        let _ = std::fs::remove_dir_all(&tmp);
+        anyhow::ensure!(txt.contains("TOTAL") && !sale.is_empty(), "self-test failed");
+        println!("CajitaRD {} OK", app::VERSION);
+        return Ok(());
+    }
     let dir = data_dir();
     let state = Rc::new(RefCell::new(App::open(&dir)?));
     // `cajitard --import catalogo.zip` (also: double-click a .zip "Abrir con CajitaRD").

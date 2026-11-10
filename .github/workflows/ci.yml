@@ -39,6 +39,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --bin cajitard
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\cajitard.exe -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
       - name: Installer (NSIS)
         shell: pwsh
         run: |
@@ -66,6 +71,7 @@ jobs:
           cargo build --release --bin cajitard --target aarch64-apple-darwin
           MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --bin cajitard --target x86_64-apple-darwin
           lipo -create -output CajitaRD target/aarch64-apple-darwin/release/cajitard target/x86_64-apple-darwin/release/cajitard
+          ./CajitaRD --self-test
       - name: App bundle + dmg (ad-hoc signed, not notarized)
         run: |
           V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
