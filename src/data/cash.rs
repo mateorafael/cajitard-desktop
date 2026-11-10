@@ -326,5 +326,9 @@ mod tests {
         let v = t.v();
         assert_eq!(6000, v.tip); assert_eq!(1500, v.tip_cash);
         assert_eq!(1_000_00 + 38400 + 19200 - 38400, v.drawer.expected());
+        let t = |k: &str| crate::i18n::t("es", k);
+        let sum = crate::fmt::summary_in(&v, &t, "es", &Z);
+        assert!(sum.iter().any(|(a, b)| a == "Propina del día" && *b == crate::core::money::format_rd(6000)));
+        assert!(sum.iter().any(|(a, _)| a.trim() == "Incluye propina en efectivo"));
     }
 }
