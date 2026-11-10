@@ -1,16 +1,18 @@
 //! RFC 9562 UUIDv7 (time-ordered) and an injectable clock, like `core/Ids.kt`.
 use rand::RngCore;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::cell::Cell;
 
-static FIXED_NOW: AtomicI64 = AtomicI64::new(0);
+// Per thread, so parallel tests can each pin their own clock.
+thread_local! { static FIXED_NOW: Cell<i64> = const { Cell::new(0) }; }
 
 pub fn now_ms() -> i64 {
-    let f = FIXED_NOW.load(Ordering::Relaxed);
+    let f = FIXED_NOW.with(|c| c.get());
     if f != 0 { return f; }
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 /// Tests only: pin the clock (0 = real time).
-pub fn set_now_ms(ms: i64) { FIXED_NOW.store(ms, Ordering::Relaxed); }
+pub fn fixed_ms() -> i64 { FIXED_NOW.with(|c| c.get()) }
+pub fn set_now_ms(ms: i64) { FIXED_NOW.with(|c| c.set(ms)); }
 
 /// ISO-8601 UTC like Kotlin's Instant.toString() (millisecond precision, trailing zeros dropped the same way).
 pub fn iso() -> String { iso_of(now_ms()) }

@@ -38,6 +38,7 @@ slint-build = "=1.18.1"
 winres = "0.1"
 
 [dev-dependencies]
+chrono-tz = "0.10"
 tempfile = "3"
 
 [profile.release]

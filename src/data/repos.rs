@@ -201,7 +201,7 @@ fn insert_lines(tx: &Connection, sale_id: &str, t: &CartTotals, sign: i64) -> Re
     Ok(())
 }
 
-fn enqueue(tx: &Connection, sale_id: &str, typ: i64, total_minor: i64) -> Result<()> {
+pub(crate) fn enqueue(tx: &Connection, sale_id: &str, typ: i64, total_minor: i64) -> Result<()> {
     let env = business(tx).map(|b| b.env).unwrap_or_else(|| "TESTECF".into());
     let kind = submission_kind(typ, total_minor, fc_threshold_minor(tx, &today()));
     let key: String = tx.query_row("SELECT idempotency_key FROM sales WHERE id=?", [sale_id], |r| r.get(0))?;
