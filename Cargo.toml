@@ -24,6 +24,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 directories = "6"
 anyhow = "1"
 png = "0.17"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Only to turn on image decoding for embedded @image-url PNGs when building without a windowing backend (box screenshots).
 i-slint-core = { version = "=1.18.1", default-features = false, features = ["image-decoders", "svg"] }

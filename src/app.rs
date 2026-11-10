@@ -47,6 +47,7 @@ pub struct App {
     pub receipt_msg: String,
     pub toast: String,
     pub oa_amt: String,
+    pub update: Option<crate::update::Entry>,
     images: HashMap<String, Image>,
 }
 
@@ -110,7 +111,7 @@ impl App {
         let _ = repos::cash_current_or_open(&conn); // automatic, invisible cash session (fondo 0) — same as Android
         let mut a = App { conn, data_dir: data_dir.into(), img_dir, lang, screen: "pos".into(), cats: vec![], items: vec![], sel: None, cart: vec![], global: None,
             tip_on, tip_waived: false, checkout_key: ids::uuid_v7(), co: CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() },
-            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), images: HashMap::new() };
+            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, images: HashMap::new() };
         a.reload()?;
         Ok(a)
     }
@@ -339,7 +340,7 @@ impl App {
         // Menu
         let mn = ui.global::<Mn>();
         let entries: Vec<MenuEntry> = MENU.iter().map(|(k, _)| MenuEntry { key: ss(k), label: ss(self.t(k)), icon: menu_icon(ui, k),
-            badge: ss(if *k == "dgii_wizard" && pending { self.t("pending_short") } else { String::new() }) }).collect();
+            badge: ss(if *k == "dgii_wizard" && pending { self.t("pending_short") } else if *k == "upd_menu" && self.update.is_some() { self.t("upd_new_badge") } else { String::new() }) }).collect();
         mn.set_entries(model(entries));
         mn.set_extra(model(["stock", "ecf_queue", "taxes", "help"].iter().map(|k| MenuEntry { key: ss(k), label: ss(self.t(k)), icon: Image::default(), badge: ss("") }).collect()));
         // About
@@ -414,8 +415,14 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
     { let c = copy.clone(); on!(Rcpt, on_copy, |a| { let (t, _) = a.receipt_text(); c(&t); a.receipt_msg = a.t("copied"); }); }
     // menu / about
     on!(Mn, on_back, |a| { a.screen = "pos".into(); });
+    let app_u = app.clone(); let w_u = w.clone();
     { let p = pick_zip.clone(); on!(Mn, on_open, |a, k: SharedString| {
-        match k.as_str() { "about" => a.screen = "about".into(), "import_products" => { a.screen = "pos".into(); import_with(&mut a, &*p); } _ => a.toast = a.t("soon") }
+        match k.as_str() { "about" => a.screen = "about".into(), "import_products" => { a.screen = "pos".into(); import_with(&mut a, &*p); }
+            "upd_menu" => match a.update.clone() {
+                Some(e) => { crate::update::open_url(&e.url); a.toast = i18n::fmt(&a.t("upd_downloading_desktop"), &[&e.version_name]); }
+                None => { a.toast = a.t("upd_checking"); check_updates(&app_u, &w_u, true); }
+            },
+            _ => a.toast = a.t("soon") }
     }); }
     on!(Ab, on_back, |a| { a.screen = "menu".into(); });
     // open amount
@@ -428,6 +435,15 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
             oa.set_open(false); oa.set_desc(ss("")); a.oa_amt.clear();
         }
     }); }
+    { let app = app.clone(); UPDATE_SINK.with(|s| *s.borrow_mut() = Some(Box::new(move |ui: &AppWindow, r, verbose| {
+        let mut a = app.borrow_mut();
+        match r {
+            Ok(Some(e)) => { a.toast = i18n::fmt(&a.t("upd_available_desktop"), &[&e.version_name]); a.update = Some(e); }
+            Ok(None) => if verbose { a.toast = a.t("upd_uptodate_desktop"); },
+            Err(_) => if verbose { a.toast = a.t("upd_offline_desktop"); },
+        }
+        a.sync(ui);
+    }))); }
     // toast auto-hide
     let t_app = app.clone(); let t_w = w.clone();
     let timer = Box::leak(Box::new(slint::Timer::default()));
@@ -435,6 +451,21 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
         let mut a = t_app.borrow_mut(); if !a.toast.is_empty() { a.toast.clear(); if let Some(ui) = t_w.upgrade() { ui.set_toast(ss("")); } }
     });
 }
+
+/// Background check of desktop.json; result comes back on the UI thread.
+pub fn check_updates(app: &Rc<RefCell<App>>, w: &slint::Weak<AppWindow>, verbose: bool) {
+    let w = w.clone();
+    let _ = app; // state is re-read on the UI thread via the window's user data
+    std::thread::spawn(move || {
+        let r = crate::update::check(VERSION);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = w.upgrade() { UPDATE_SINK.with(|s| if let Some(f) = s.borrow().as_ref() { f(&ui, r, verbose) }); }
+        });
+    });
+}
+
+type Sink = Box<dyn Fn(&AppWindow, Result<Option<crate::update::Entry>>, bool)>;
+thread_local! { static UPDATE_SINK: RefCell<Option<Sink>> = const { RefCell::new(None) }; }
 
 fn import_with(a: &mut App, pick: &dyn Fn() -> Option<PathBuf>) {
     let Some(p) = pick() else { return };

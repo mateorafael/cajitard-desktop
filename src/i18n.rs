@@ -25,6 +25,12 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("copy_text", "Copiar texto", "Copy text"),
     ("copied", "Copiado. Pégalo donde quieras.", "Copied. Paste it anywhere."),
     ("soon", "Esto llega en la próxima versión de escritorio.", "This is coming in the next desktop version."),
+    ("upd_new_badge", "Nueva", "New"),
+    ("upd_checking", "Buscando actualizaciones…", "Checking for updates…"),
+    ("upd_available_desktop", "Hay una versión nueva (%s). Ve a Menú → Buscar actualizaciones.", "A new version (%s) is available. Go to Menu → Check for updates."),
+    ("upd_downloading_desktop", "Descargando la versión %s en tu navegador. Ábrela para instalar.", "Downloading version %s in your browser. Open it to install."),
+    ("upd_uptodate_desktop", "Ya tienes la última versión.", "You have the latest version."),
+    ("upd_offline_desktop", "No se pudo buscar. Revisa el internet.", "Couldn't check. Check the internet connection."),
     ("import_running", "Importando productos…", "Importing products…"),
 ];
 

@@ -26,6 +26,7 @@ fn main() -> anyhow::Result<()> {
     let copy: Rc<dyn Fn(&str)> = Rc::new(copy_text);
     app::wire(&ui, state.clone(), pick, copy);
     state.borrow_mut().sync(&ui);
+    app::check_updates(&state, &ui.as_weak(), false); // silent check at launch
     ui.run()?;
     Ok(())
 }
