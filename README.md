@@ -1,0 +1,60 @@
+# CajitaRD para Windows y Mac
+
+Clon de escritorio de la app Android **CajitaRD** (com.listo.pos), escrito en Rust.
+
+- **UI:** [Slint](https://slint.dev) 1.18 (declarativo, parecido a Jetpack Compose). Mismos colores, iconos (Material Symbols Rounded), fuentes (Roboto) y textos (es-DO con tú / English) que la app Android. Los textos salen de `I18n.kt` con `tools/i18n_from_kotlin.py`.
+- **Lógica:** port 1:1 de Kotlin. `src/core` (dinero, ITBIS en los dos modos de precio, propina legal 10%, descuentos) y `src/data` (SQLite con las mismas migraciones 001–009, checkout idempotente, cola e-CF con espera de 30 min, importar catálogo .zip). Los tests unitarios se portaron con los mismos valores esperados (`cargo test --no-default-features --lib`).
+- **Datos:** SQLite local. Windows: `%APPDATA%\CajitaRD\CajitaRD\data`. Mac: `~/Library/Application Support/do.CajitaRD.CajitaRD`. Para usar otra carpeta, define `CAJITARD_DATA`.
+
+## Licencia de Slint
+
+Usamos la **Slint Royalty-free Desktop, Mobile and Web Applications License 2.0**. Permite distribuir apps comerciales de escritorio gratis si se muestra la atribución. Cumplimos con el widget `AboutSlint` en *Menú → Acerca de CajitaRD*. Roboto: SIL OFL 1.1 (`ui/fonts/OFL-Roboto.txt`). Material Symbols: Apache 2.0.
+
+## Instalar (sin firma de código)
+
+Los instaladores no están firmados porque no pagamos certificados. Es normal ver un aviso la primera vez.
+
+**Windows:** abre `CajitaRD-x.y.z-windows-x64-setup.exe`. Si sale *"Windows protegió su PC"* (SmartScreen), toca **Más información → Ejecutar de todas formas**. Se instala solo para tu usuario, sin pedir administrador, y crea accesos en el menú Inicio y el escritorio. También hay un `.zip` portable.
+
+**Mac:** abre el `.dmg` y arrastra **CajitaRD** a **Aplicaciones**. La primera vez, haz **clic derecho (o Control+clic) → Abrir → Abrir**. En macOS 15 o más nuevo: intenta abrirla una vez, luego ve a **Ajustes del Sistema → Privacidad y seguridad → "Abrir de todas formas"**. Otra opción, en Terminal: `xattr -dr com.apple.quarantine /Applications/CajitaRD.app`. Es universal (Apple Silicon e Intel) y requiere macOS 11 o más nuevo.
+
+## Importar productos
+
+*Menú → Importar productos* (o el botón en la pantalla vacía) y escoge el `.zip` del catálogo (`catalog.json` + `fotos/`), el mismo formato que en Android. Re-importar actualiza por SKU y no duplica. También funciona desde la línea de comandos: `CajitaRD catalogo.zip`.
+
+## Desarrollo
+
+```sh
+cargo run                                  # app con ventana (winit + femtovg)
+cargo test --no-default-features --lib     # tests de lógica (sin ventana)
+cargo run --no-default-features --bin screens -- screens catalogo.zip   # capturas sin pantalla (renderer por software)
+```
+
+Linux necesita `libfontconfig1-dev` para compilar.
+
+## CI y publicación
+
+`.github/workflows/ci.yml`:
+- **Cada push:** tests en Linux.
+- **Tags `v*` (o manual):** build de Windows (instalador NSIS + zip portable).
+- **Tags `v*` solamente:** build de macOS (universal `.dmg`, firma ad-hoc). macOS gasta 10x minutos en repos privados.
+
+Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) junto al APK. El manifiesto es `https://cajitard-relay.cajitard.workers.dev/app/desktop.json`.
+
+## Estado
+
+**Fase 1 (lista):**
+- vender, carpetas y productos con fotos
+- carrito con ITBIS en los dos modos y propina legal con "Quitar propina (para llevar)"
+- Otro monto
+- cobrar con efectivo/tarjeta/transferencia/crédito, devuelta, descuento global, RNC y pago dividido
+- recibo (vista previa, copiar texto)
+- importar catálogo .zip
+- Acerca de
+
+**Próximas fases:**
+- impresión (impresoras del sistema + ESC/POS por USB/red)
+- Facturas, devoluciones, Cuadre de caja, Reportes con PDF/Excel
+- editar productos, Ajustes, asistente DGII
+- e-CF completo: XMLDSig, XSD, semilla/token, RFCE y envío por el relay, con el certificado guardado en el llavero del sistema
+- buscar actualizaciones

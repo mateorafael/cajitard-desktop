@@ -1,0 +1,7 @@
+/target
+/screens/*.tmp
+*.db
+*.db-wal
+*.db-shm
+packaging/windows/CajitaRD.exe
+/dist

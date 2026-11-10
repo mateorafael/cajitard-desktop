@@ -1,0 +1,52 @@
+// Colors & shapes: same values as the Android app (ui/Theme.kt, object C).
+import { Icons } from "icons.slint";
+export { Icons }
+
+export global C {
+    out property <color> ink: #16212B;
+    out property <color> paper: #FFFFFF;
+    out property <color> bg: #F3F4F1;
+    out property <color> primary: #0F6E66;
+    out property <color> primary-dark: #0B524C;
+    out property <color> primary-soft: #DDF0EC;
+    out property <color> accent: #F2A33A;
+    out property <color> accent-soft: #FFF1DC;
+    out property <color> ok: #15803D;
+    out property <color> warn: #9A5B00;
+    out property <color> danger: #B42318;
+    out property <color> muted: #55606B;
+    out property <color> line: #E6E8E3;
+    out property <color> chip: #EDEFEA;
+    out property <length> card: 24px;
+    out property <length> bubble: 22px;
+    out property <length> tap: 80px;
+    out property <[color]> cats: [#0F6E66, #3B5BDB, #C2410C, #7C3AED, #BE185D, #15803D];
+}
+
+// Translations live in Rust (assets/i18n/*.json, generated from the Android I18n.kt).
+export global T {
+    in-out property <string> lang: "es";
+    pure callback get(string, string) -> string;
+    public pure function t(key: string) -> string { return self.get(key, self.lang); }
+}
+
+export global Art {
+    public pure function icon(art: string) -> image {
+        if art == "drinks" { return Icons.local-cafe; }
+        if art == "food" { return Icons.lunch-dining; }
+        if art == "grocery" { return Icons.shopping-basket; }
+        if art == "alcohol" { return Icons.local-bar; }
+        if art == "frozen" { return Icons.ac-unit; }
+        if art == "no_alcohol" { return Icons.no-drinks; }
+        if art == "sweets" { return Icons.cake; }
+        if art == "bakery" { return Icons.bakery-dining; }
+        if art == "cleaning" { return Icons.cleaning-services; }
+        if art == "beauty" { return Icons.spa; }
+        if art == "medicine" { return Icons.medical-services; }
+        if art == "hardware" { return Icons.build; }
+        if art == "clothes" { return Icons.checkroom; }
+        if art == "phone" { return Icons.phone-android; }
+        if art == "pets" { return Icons.pets; }
+        return Icons.folder;
+    }
+}

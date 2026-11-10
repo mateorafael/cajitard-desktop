@@ -1,0 +1,373 @@
+import { C, T, Icons, Art } from "theme.slint";
+import { Pic, Picture, Logo, Ico, Bubble, Outline } from "widgets.slint";
+
+export struct Tab { id: string, name: string, art: string, on: bool }
+// kind: 0 folder, 1 product, 2 "agregar aquí", 3 "otro monto"
+export struct Tile { kind: int, id: string, name: string, sub: string, art: string, pic: Pic, count: int, peeks: [Pic] }
+export struct CartRow { key: string, desc: string, amount: string, disc: string, qty: string, units: bool, pic: Pic }
+
+export global Pos {
+    in property <[Tab]> tabs;
+    in property <bool> all-on: true;
+    in property <[Tile]> tiles;
+    in property <bool> folder-open;
+    in property <string> folder-name;
+    in property <string> folder-art;
+    in property <bool> catalog-empty;
+    in property <bool> setup-pending: true;
+    in property <[CartRow]> cart;
+    in property <int> cart-count;
+    in property <string> discount-text;
+    in property <bool> show-subtotal;
+    in property <string> subtotal-text;
+    in property <string> itbis-label;
+    in property <string> itbis-text;
+    in property <bool> tip-visible;
+    in property <bool> tip-waived;
+    in property <string> tip-text;
+    in property <string> total-text: "RD$0.00";
+    in property <string> pay-text;
+    in property <bool> can-pay;
+    callback select-all();
+    callback select-tab(string);
+    callback tap-tile(int, string);
+    callback back-to-all();
+    callback inc(string);
+    callback dec(string);
+    callback remove(string);
+    callback add-new();
+    callback clear-cart();
+    callback toggle-tip();
+    callback pay();
+    callback menu();
+    callback toggle-lang();
+    callback configure();
+    callback import-products();
+}
+
+component TopBar inherits Rectangle {
+    height: 84px; background: C.paper;
+    drop-shadow-blur: 4px; drop-shadow-color: #0000001a; drop-shadow-offset-y: 1px;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 8px;
+        Logo { size: 52px; y: (parent.height - self.height) / 2; }
+        Rectangle { horizontal-stretch: 1; }
+        if Pos.setup-pending: Rectangle {
+            y: (parent.height - self.height) / 2; height: 60px; border-radius: 18px; background: C.accent-soft;
+            width: bl.preferred-width;
+            bl := HorizontalLayout {
+                padding-left: 14px; padding-right: 6px; spacing: 10px;
+                Ico { source: Icons.warning; tint: C.warn; y: (parent.height - self.height) / 2; }
+                Text { text: T.t("banner_pending"); color: C.warn; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+                Rectangle {
+                    y: 8px; height: 44px; border-radius: 14px; width: cf.preferred-width + 28px;
+                    background: cta.has-hover ? C.accent.darker(8%) : C.accent;
+                    cf := Text { text: T.t("configure"); color: C.ink; font-size: 16px; font-weight: 700; }
+                    cta := TouchArea { clicked => { Pos.configure(); } mouse-cursor: pointer; }
+                }
+            }
+        }
+        Rectangle {
+            y: (parent.height - self.height) / 2; height: 60px; width: ll.preferred-width; border-radius: 18px;
+            background: lta.has-hover ? C.chip : transparent;
+            ll := HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; spacing: 6px;
+                Ico { source: Icons.translate; tint: C.muted; y: (parent.height - self.height) / 2; }
+                Text { text: T.lang == "es" ? "EN" : "ES"; color: C.muted; font-weight: 700; font-size: 17px; vertical-alignment: center; }
+            }
+            lta := TouchArea { clicked => { Pos.toggle-lang(); } mouse-cursor: pointer; }
+        }
+        Rectangle {
+            y: (parent.height - self.height) / 2; height: 60px; width: ml.preferred-width; border-radius: 18px;
+            background: mta.pressed ? C.primary-soft.darker(8%) : mta.has-hover ? C.primary-soft.darker(4%) : C.primary-soft;
+            ml := HorizontalLayout {
+                padding-left: 20px; padding-right: 22px; spacing: 8px;
+                Ico { source: Icons.grid-view; tint: C.primary-dark; width: 26px; height: 26px; y: (parent.height - self.height) / 2; }
+                Text { text: T.t("menu"); color: C.primary-dark; font-weight: 700; font-size: 19px; vertical-alignment: center; }
+            }
+            mta := TouchArea { clicked => { Pos.menu(); } mouse-cursor: pointer; }
+        }
+    }
+}
+
+component CatTab inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> on;
+    callback clicked();
+    height: C.tap; width: lay.preferred-width;
+    border-radius: 20px;
+    background: on ? C.primary : ta.has-hover ? #F8FAF7 : C.paper;
+    border-width: on ? 0px : 1px; border-color: C.line;
+    drop-shadow-blur: on ? 5px : 2px; drop-shadow-color: on ? #0F6E6640 : #00000014; drop-shadow-offset-y: 1px;
+    animate background { duration: 180ms; }
+    lay := HorizontalLayout {
+        padding-left: 10px; padding-right: 20px; spacing: 12px;
+        Rectangle {
+            width: 52px; height: 52px; y: (parent.height - self.height) / 2; border-radius: 16px;
+            background: on ? #FFFFFF2E : C.primary-soft;
+            Ico { source: icon; tint: on ? white : C.primary; width: 30px; height: 30px; }
+        }
+        Text { text: label; color: on ? white : C.ink; font-size: 19px; font-weight: 700; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+component PlusButton inherits Rectangle {
+    callback clicked();
+    width: C.tap; height: C.tap; border-radius: 20px;
+    background: ta.has-hover ? C.accent.darker(6%) : C.accent;
+    drop-shadow-blur: 3px; drop-shadow-color: #00000026; drop-shadow-offset-y: 1px;
+    Ico { source: Icons.add; tint: C.ink; width: 40px; height: 40px; }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+component FolderTile inherits Rectangle {
+    in property <Tile> tile;
+    callback clicked();
+    property <length> body-h: self.height - 14px;
+    // tab
+    Rectangle { x: 18px; y: 0; width: 78px; height: 24px; border-radius: 10px; background: tile.pic.c2; }
+    body := Rectangle {
+        y: 14px; height: body-h;
+        border-top-left-radius: 4px; border-top-right-radius: 22px; border-bottom-left-radius: 22px; border-bottom-right-radius: 22px;
+        background: @linear-gradient(135deg, tile.pic.c1 0%, tile.pic.c2 100%);
+        drop-shadow-blur: 4px; drop-shadow-color: #00000026; drop-shadow-offset-y: 2px;
+        clip: true;
+        Rectangle { x: 14px; y: 14px; width: 64px; height: 64px; border-radius: 20px; background: #FFFFFF38;
+            Ico { source: Art.icon(tile.art); tint: white; width: 38px; height: 38px; } }
+        for p[i] in tile.peeks: Rectangle {
+            width: 52px; height: 52px; border-radius: 26px; background: white;
+            x: parent.width - 14px - 52px - (tile.peeks.length - 1 - i) * 38px; y: body-h - 62px - 14px - 52px;
+            Picture { pic: p; width: 48px; height: 48px; radius: 24px; letter-size: 22px; }
+        }
+        Rectangle {
+            y: body-h - 62px; height: 62px; background: #0000001F;
+            VerticalLayout {
+                padding-left: 14px; padding-right: 14px; alignment: center;
+                Text { text: tile.name; font-size: 19px; font-weight: 700; color: white; overflow: elide; }
+                Text { text: tile.sub; font-size: 16px; color: #FFFFFFE6; overflow: elide; }
+            }
+        }
+        if ta.has-hover: Rectangle { background: ta.pressed ? #0000001f : #ffffff14; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+component ProductTile inherits Rectangle {
+    in property <Tile> tile;
+    callback clicked();
+    property <bool> sel: tile.count > 0;
+    card := Rectangle {
+        border-radius: C.card; background: C.paper; clip: true;
+        drop-shadow-blur: 4px; drop-shadow-color: #0000001f; drop-shadow-offset-y: 1px;
+        if tile.kind == 1: Picture { y: 0; height: parent.width / 1.18; pic: tile.pic; border-top-left-radius: C.card; border-top-right-radius: C.card; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+        if tile.kind == 3 || tile.kind == 2: Rectangle {
+            y: 0; height: parent.width / 1.18; background: tile.kind == 3 ? C.accent-soft : C.primary-soft;
+            Ico { source: tile.kind == 3 ? Icons.edit : Icons.add; tint: tile.kind == 3 ? C.warn : C.primary; width: 56px; height: 56px; }
+        }
+        VerticalLayout {
+            y: parent.width / 1.18; height: parent.height - self.y;
+            padding-left: 14px; padding-right: 14px; alignment: center;
+            Text { text: tile.name; font-size: 19px; font-weight: 600; color: C.ink; overflow: elide; }
+            Text { text: tile.sub; font-size: 21px; font-weight: 800; color: tile.kind == 3 ? C.warn : C.primary; overflow: elide; }
+        }
+        if ta.has-hover: Rectangle { background: ta.pressed ? #0000000f : #0000000a; }
+        Rectangle { border-radius: C.card; border-width: sel ? 3px : 1px; border-color: sel ? C.primary : C.line; }
+    }
+    if sel: Rectangle {
+        x: parent.width - 46px - 10px; y: 10px; width: 46px; height: 46px; border-radius: 23px; background: C.accent;
+        drop-shadow-blur: 4px; drop-shadow-color: #00000040;
+        Text { text: tile.count; font-size: 21px; font-weight: 800; color: C.ink; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+component ItemGrid inherits Rectangle {
+    property <length> pad: 16px;
+    property <length> gap: 14px;
+    property <int> cols: max(1, floor((self.width - 2 * pad + gap) / (176px + gap)));
+    property <length> tw: (self.width - 2 * pad - (cols - 1) * gap) / cols;
+    property <length> th: 14px + tw / 1.18 + 64px;
+    property <length> head: Pos.folder-open ? 94px : 0px;
+    property <int> rows: ceil(Pos.tiles.length / cols);
+    fl := Flickable {
+        content-height: head + pad * 2 + rows * th + max(0, rows - 1) * gap;
+        if Pos.folder-open: Rectangle {
+            x: pad; y: pad; height: 80px; width: root.width - 2 * pad;
+            HorizontalLayout {
+                spacing: 16px; alignment: start;
+                Rectangle {
+                    border-radius: 20px; background: bta.has-hover ? #F8FAF7 : C.paper; border-width: 1px; border-color: C.line; width: bl.preferred-width;
+                    drop-shadow-blur: 2px; drop-shadow-color: #00000014;
+                    bl := HorizontalLayout { padding-left: 18px; padding-right: 18px; spacing: 10px;
+                        Ico { source: Icons.arrow-back; tint: C.primary; width: 30px; height: 30px; y: (parent.height - self.height) / 2; }
+                        Text { text: T.t("back_to_all"); font-size: 19px; font-weight: 700; color: C.primary; vertical-alignment: center; } }
+                    bta := TouchArea { clicked => { Pos.back-to-all(); } mouse-cursor: pointer; }
+                }
+                Ico { source: Art.icon(Pos.folder-art); tint: C.primary; width: 34px; height: 34px; y: (parent.height - self.height) / 2; }
+                Text { text: Pos.folder-name; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+            }
+        }
+        for t[i] in Pos.tiles: Rectangle {
+            x: pad + mod(i, cols) * (tw + gap);
+            y: pad + head + floor(i / cols) * (th + gap);
+            width: tw; height: th;
+            if t.kind == 0: FolderTile { tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
+            if t.kind != 0: ProductTile { y: 14px; height: th - 14px; tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
+        }
+    }
+}
+
+component EmptyCatalog inherits Rectangle {
+    VerticalLayout {
+        alignment: center; padding: 24px; spacing: 12px;
+        HorizontalLayout { alignment: center;
+            Rectangle { width: 132px; height: 132px; border-radius: 66px; background: C.primary-soft;
+                Rectangle { width: 92px; height: 92px; border-radius: 46px; background: C.primary;
+                    Ico { source: Icons.upload-file; tint: white; width: 48px; height: 48px; } } } }
+        Text { text: T.t("empty_catalog"); font-size: 18px; color: C.muted; horizontal-alignment: center; wrap: word-wrap; }
+        HorizontalLayout { alignment: center;
+            Bubble { width: 420px; min-h: 96px; text: T.t("import_products"); icon: Icons.upload-file; has-icon: true; clicked => { Pos.import-products(); } } }
+    }
+}
+
+component CartRowView inherits Rectangle {
+    in property <CartRow> line;
+    height: 84px; background: C.paper;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 4px; padding-top: 10px; padding-bottom: 10px; spacing: 12px;
+        Picture { width: 64px; height: 64px; radius: 16px; pic: line.pic; letter-size: 26px; }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1;
+            Text { text: line.desc; font-size: 18px; font-weight: 600; color: C.ink; overflow: elide; }
+            Text { text: line.amount; font-size: 18px; font-weight: 800; color: C.ink; }
+            if line.disc != "": Text { text: line.disc; font-size: 15px; color: C.ok; }
+        }
+        if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: dta.pressed ? C.line : dta.has-hover ? #E4E7E1 : C.chip;
+                Ico { source: line.qty == "1" ? Icons.delete-outline : Icons.remove; tint: line.qty == "1" ? C.danger : C.ink; width: 26px; height: 26px; } }
+            dta := TouchArea { clicked => { Pos.dec(line.key); } mouse-cursor: pointer; } }
+        if line.units: Text { min-width: 28px; text: line.qty; font-size: 22px; font-weight: 800; color: C.ink; horizontal-alignment: center; vertical-alignment: center; }
+        if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: ita.pressed ? #C8E6E0 : ita.has-hover ? #D2EBE6 : C.primary-soft;
+                Ico { source: Icons.add; tint: C.primary-dark; width: 26px; height: 26px; } }
+            ita := TouchArea { clicked => { Pos.inc(line.key); } mouse-cursor: pointer; } }
+        if !line.units: Text { text: line.qty; font-size: 17px; color: C.muted; vertical-alignment: center; }
+        if !line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: rta.has-hover ? #E4E7E1 : C.chip;
+                Ico { source: Icons.delete-outline; tint: C.danger; width: 26px; height: 26px; } }
+            rta := TouchArea { clicked => { Pos.remove(line.key); } mouse-cursor: pointer; } }
+    }
+    Rectangle { x: 92px; y: parent.height - 1px; height: 1px; width: parent.width - 92px; background: C.line; }
+}
+
+export component PayButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled;
+    callback clicked();
+    height: 96px; border-radius: C.card;
+    background: !enabled ? #D9DCD6 : ta.pressed ? #116B33 : ta.has-hover ? #137A37 : C.ok;
+    drop-shadow-blur: enabled ? 6px : 0px; drop-shadow-color: #15803D55; drop-shadow-offset-y: 2px;
+    HorizontalLayout {
+        alignment: center; spacing: 12px; padding-left: 16px; padding-right: 16px;
+        Ico { source: Icons.payments; tint: enabled ? white : #8A9097; width: 32px; height: 32px; y: (parent.height - self.height) / 2; }
+        Text { text: label; font-size: 26px; font-weight: 800; color: enabled ? white : #8A9097; vertical-alignment: center; overflow: elide; }
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+component CartPanel inherits Rectangle {
+    background: C.paper;
+    drop-shadow-blur: 6px; drop-shadow-color: #00000014;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 20px; padding-right: 4px; padding-top: 8px; height: 72px; spacing: 10px; vertical-stretch: 0;
+            Text { text: T.t("cart"); font-size: 22px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+            if Pos.cart-count > 0: VerticalLayout { alignment: center;
+                Rectangle { height: 26px; width: cc.preferred-width + 20px; border-radius: 13px; background: C.primary-soft;
+                    cc := Text { text: Pos.cart-count; color: C.primary-dark; font-weight: 700; font-size: 16px; } } }
+            Rectangle { horizontal-stretch: 1; }
+            if Pos.cart-count > 0: Rectangle { width: vl.preferred-width; border-radius: 16px; background: vta.has-hover ? C.chip : transparent;
+                vl := HorizontalLayout { padding-left: 12px; padding-right: 12px; spacing: 6px;
+                    Ico { source: Icons.delete-sweep; tint: C.muted; y: (parent.height - self.height) / 2; }
+                    Text { text: T.t("clear"); color: C.muted; font-size: 17px; vertical-alignment: center; } }
+                vta := TouchArea { clicked => { Pos.clear-cart(); } mouse-cursor: pointer; } }
+        }
+        if Pos.cart-count == 0: VerticalLayout {
+            alignment: center; spacing: 12px; vertical-stretch: 1; padding: 24px;
+            HorizontalLayout { alignment: center;
+                Rectangle { width: 96px; height: 96px; border-radius: 48px; background: C.bg;
+                    Ico { source: Icons.shopping-cart; tint: #B4BBB2; width: 48px; height: 48px; } } }
+            Text { text: T.t("cart_empty"); font-size: 18px; color: C.muted; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if Pos.cart-count > 0: Flickable {
+            vertical-stretch: 1;
+            content-height: Pos.cart.length * 84px;
+            for r[i] in Pos.cart: CartRowView { y: i * 84px; width: parent.width; line: r; }
+        }
+        VerticalLayout {
+            padding: 16px; spacing: 4px; vertical-stretch: 0;
+            Rectangle { height: 1px; background: C.line; }
+            Rectangle { height: 8px; }
+            if Pos.discount-text != "": HorizontalLayout {
+                Text { text: T.t("discount"); font-size: 17px; color: C.ok; horizontal-stretch: 1; }
+                Text { text: Pos.discount-text; font-size: 17px; color: C.ok; font-weight: 800; } }
+            if Pos.show-subtotal: HorizontalLayout {
+                Text { text: T.t("cart_subtotal"); font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                Text { text: Pos.subtotal-text; font-size: 17px; color: C.ink; font-weight: 800; } }
+            if Pos.show-subtotal: HorizontalLayout {
+                Text { text: Pos.itbis-label; font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                Text { text: Pos.itbis-text; font-size: 17px; color: C.ink; font-weight: 800; } }
+            if Pos.tip-visible: VerticalLayout {
+                spacing: 4px; padding-bottom: 4px;
+                HorizontalLayout { spacing: 6px;
+                    Ico { source: Icons.volunteer-activism; tint: Pos.tip-waived ? C.muted : C.warn; width: 20px; height: 20px; y: (parent.height - self.height) / 2; }
+                    Text { text: T.t(Pos.tip-waived ? "tip_waived_line" : "tip_line"); font-size: 17px; color: Pos.tip-waived ? C.muted : C.ink; horizontal-stretch: 1; }
+                    Text { text: Pos.tip-text; font-size: 17px; color: Pos.tip-waived ? C.muted : C.ink; font-weight: 800; } }
+                HorizontalLayout { alignment: start;
+                    Rectangle {
+                        height: 40px; width: tl.preferred-width; border-radius: 10px;
+                        background: Pos.tip-waived ? C.primary-soft : tta.has-hover ? C.chip : C.paper;
+                        border-width: Pos.tip-waived ? 0px : 1px; border-color: #C9CEC6;
+                        tl := HorizontalLayout { padding-left: 10px; padding-right: 14px; spacing: 6px;
+                            Ico { source: Pos.tip-waived ? Icons.replay : Icons.takeout-dining; tint: Pos.tip-waived ? C.primary-dark : C.muted; width: 18px; height: 18px; y: (parent.height - self.height) / 2; }
+                            Text { text: T.t(Pos.tip-waived ? "tip_restore" : "tip_waive"); font-size: 15px; color: Pos.tip-waived ? C.primary-dark : C.ink; vertical-alignment: center; } }
+                        tta := TouchArea { clicked => { Pos.toggle-tip(); } mouse-cursor: pointer; }
+                    } }
+                if Pos.tip-waived: Text { text: T.t("tip_waived_hint"); font-size: 13px; color: C.muted; wrap: word-wrap; }
+            }
+            HorizontalLayout {
+                Text { text: T.t("total"); font-size: 19px; color: C.muted; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: Pos.total-text; font-size: 30px; font-weight: 800; color: C.ink; } }
+            Rectangle { height: 12px; }
+            PayButton { label: Pos.pay-text; enabled: Pos.can-pay; clicked => { Pos.pay(); } }
+        }
+    }
+}
+
+export component PosScreen inherits Rectangle {
+    background: C.bg;
+    property <bool> wide: self.width > 760px;
+    VerticalLayout {
+        TopBar { }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                if !Pos.catalog-empty: Flickable {
+                    height: C.tap + 12px; content-width: tabs.preferred-width + 32px;
+                    tabs := HorizontalLayout {
+                        x: 16px; y: 12px; spacing: 10px; height: C.tap;
+                        CatTab { label: T.t("all"); icon: Icons.apps; on: Pos.all-on; clicked => { Pos.select-all(); } }
+                        PlusButton { clicked => { Pos.add-new(); } }
+                        for c in Pos.tabs: CatTab { label: c.name; icon: Art.icon(c.art); on: c.on; clicked => { Pos.select-tab(c.id); } }
+                    }
+                }
+                if !Pos.catalog-empty: ItemGrid { vertical-stretch: 1; }
+                if Pos.catalog-empty: EmptyCatalog { vertical-stretch: 1; }
+            }
+            CartPanel { width: root.width > 1000px ? 400px : 360px; }
+        }
+    }
+}

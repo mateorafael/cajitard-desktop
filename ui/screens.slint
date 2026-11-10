@@ -1,0 +1,124 @@
+import { C, T, Icons } from "theme.slint";
+import { AboutSlint } from "std-widgets.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para, Field, Logo } from "widgets.slint";
+
+export global Rcpt {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> note-warn;
+    in property <string> msg;
+    callback new-sale();
+    callback print();
+    callback copy();
+}
+
+export component ReceiptScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("receipt"); back => { Rcpt.new-sale(); } }
+        HorizontalLayout {
+            padding: 12px; spacing: 16px; vertical-stretch: 1;
+            Rectangle {
+                horizontal-stretch: 1; preferred-width: 1px;
+                Rectangle {
+                    width: min(parent.width, rt.preferred-width + 48px); background: white; border-radius: 8px;
+                    drop-shadow-blur: 6px; drop-shadow-color: #00000026; drop-shadow-offset-y: 1px;
+                    Flickable {
+                        content-height: rt.preferred-height + 48px;
+                        rt := Text { x: 24px; y: 24px; text: Rcpt.text; font-family: "Roboto Mono"; font-size: 15px; color: C.ink; }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; preferred-width: 1px; spacing: 10px; alignment: start;
+                if Rcpt.note != "": Para { text: Rcpt.note; color: Rcpt.note-warn ? C.warn : C.ink; }
+                Bubble { text: T.t("print"); icon: Icons.print; has-icon: true; clicked => { Rcpt.print(); } }
+                Outline { text: T.t("copy_text"); icon: Icons.content-copy; has-icon: true; clicked => { Rcpt.copy(); } }
+                Bubble { text: T.t("new_sale"); fill: C.ok; clicked => { Rcpt.new-sale(); } }
+                if Rcpt.msg != "": Para { text: Rcpt.msg; }
+            }
+        }
+    }
+}
+
+export struct MenuEntry { key: string, label: string, icon: image, badge: string }
+
+export global Mn {
+    in property <[MenuEntry]> entries;
+    in property <[MenuEntry]> extra;
+    callback back();
+    callback open(string);
+}
+
+component MenuTile inherits Rectangle {
+    in property <MenuEntry> e;
+    in property <color> tint;
+    callback clicked();
+    height: 170px; border-radius: C.card; background: ta.pressed ? #F3F5F2 : ta.has-hover ? #FAFBF9 : C.paper;
+    border-width: 1px; border-color: C.line; drop-shadow-blur: 3px; drop-shadow-color: #00000014; drop-shadow-offset-y: 1px;
+    VerticalLayout {
+        alignment: center; spacing: 12px; padding: 16px;
+        HorizontalLayout { alignment: center;
+            Rectangle { width: 76px; height: 76px; border-radius: 24px; background: tint.transparentize(86%);
+                Ico { source: e.icon; tint: root.tint; width: 42px; height: 42px; } } }
+        Text { text: e.label; font-size: 20px; font-weight: 700; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if e.badge != "": Rectangle { x: parent.width - self.width - 10px; y: 10px; height: 28px; width: bt.preferred-width + 20px; border-radius: 14px; background: C.accent-soft;
+        bt := Text { text: e.badge; font-size: 14px; color: C.warn; font-weight: 700; } }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+export component MenuScreen inherits Rectangle {
+    background: C.bg;
+    property <length> pad: 16px;
+    property <length> gap: 14px;
+    property <int> cols: max(1, floor((self.width - 2 * pad + gap) / (200px + gap)));
+    property <length> tw: (self.width - 2 * pad - (cols - 1) * gap) / cols;
+    property <int> rows: ceil(Mn.entries.length / cols);
+    VerticalLayout {
+        BackBar { title: T.t("menu"); back => { Mn.back(); } }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: pad * 2 + rows * (170px + gap) + 80px;
+            for e[i] in Mn.entries: MenuTile {
+                x: pad + mod(i, cols) * (tw + gap); y: pad + floor(i / cols) * (170px + gap); width: tw;
+                e: e; tint: e.badge != "" ? C.accent : C.cats[mod(i, 6)];
+                clicked => { Mn.open(e.key); }
+            }
+            HorizontalLayout {
+                x: pad; y: pad + rows * (170px + gap); height: 64px; spacing: 10px; alignment: start;
+                for e in Mn.extra: Outline { text: e.label; clicked => { Mn.open(e.key); } }
+            }
+        }
+    }
+}
+
+export global Ab {
+    in property <string> version;
+    in property <string> data-dir;
+    callback back();
+}
+
+export component AboutScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("about"); back => { Ab.back(); } }
+        HorizontalLayout {
+            alignment: center; padding: 24px; vertical-stretch: 1;
+            VerticalLayout {
+                width: min(640px, root.width - 48px); spacing: 16px; alignment: start;
+                HorizontalLayout { spacing: 16px;
+                    Logo { size: 96px; }
+                    VerticalLayout { alignment: center;
+                        Text { text: "CajitaRD"; font-size: 34px; font-weight: 800; color: C.ink; }
+                        Text { text: (T.lang == "es" ? "Versión " : "Version ") + Ab.version + " · Windows / Mac"; font-size: 18px; color: C.muted; } } }
+                Card {
+                    Para { text: T.lang == "es" ? "Punto de venta para negocios de República Dominicana, con facturación electrónica DGII (e-CF)." : "Point of sale for businesses in the Dominican Republic, with DGII electronic invoicing (e-CF)."; }
+                    Para { text: (T.lang == "es" ? "Tus datos se guardan en esta computadora: " : "Your data is stored on this computer: ") + Ab.data-dir; color: C.muted; font-size: 15px; }
+                    Para { text: T.lang == "es" ? "Hecho con Slint (licencia Royalty-free), fuentes Roboto (OFL) e iconos Material Symbols (Apache 2.0)." : "Built with Slint (Royalty-free license), Roboto fonts (OFL) and Material Symbols icons (Apache 2.0)."; color: C.muted; font-size: 15px; }
+                }
+                HorizontalLayout { alignment: start; AboutSlint { } }
+            }
+        }
+    }
+}

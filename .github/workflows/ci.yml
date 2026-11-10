@@ -1,0 +1,93 @@
+# Lean on purpose (private repo minutes): Linux tests on every push (1x); Windows (2x) on tags/manual; macOS (10x) only on release tags.
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: "Also build macOS (costs 10x minutes)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  test:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev >/dev/null
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --no-default-features --lib
+
+  windows:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --bin cajitard
+      - name: Installer (NSIS)
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress | Out-Null; $env:Path += ";C:\Program Files (x86)\NSIS" }
+          Copy-Item target\release\cajitard.exe packaging\windows\CajitaRD.exe
+          makensis /DVERSION=$v packaging\windows\installer.nsi
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Move-Item packaging\windows\CajitaRD-$v-windows-x64-setup.exe dist\
+          Compress-Archive -Path packaging\windows\CajitaRD.exe -DestinationPath dist\CajitaRD-$v-windows-x64-portable.zip
+          Get-ChildItem dist | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*, retention-days: 14 }
+
+  mac:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.mac)
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build universal
+        run: |
+          cargo build --release --bin cajitard --target aarch64-apple-darwin
+          MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --bin cajitard --target x86_64-apple-darwin
+          lipo -create -output CajitaRD target/aarch64-apple-darwin/release/cajitard target/x86_64-apple-darwin/release/cajitard
+      - name: App bundle + dmg (ad-hoc signed, not notarized)
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          APP=dist/CajitaRD.app
+          mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
+          cp CajitaRD $APP/Contents/MacOS/CajitaRD
+          cp packaging/macos/cajitard.icns $APP/Contents/Resources/
+          sed "s/__VERSION__/$V/g" packaging/macos/Info.plist > $APP/Contents/Info.plist
+          codesign --force --deep -s - $APP
+          mkdir -p dmg && cp -R $APP dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname CajitaRD -srcfolder dmg -ov -format UDZO dist/CajitaRD-$V-mac-universal.dmg
+          rm -rf $APP && ls -l dist
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/*.dmg, retention-days: 14 }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum * | tee SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with: { files: "dist/*" }

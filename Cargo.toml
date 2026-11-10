@@ -1,0 +1,47 @@
+[package]
+name = "cajitard"
+version = "0.1.0"
+edition = "2021"
+description = "CajitaRD para Windows y Mac: punto de venta con facturación electrónica DGII"
+license = "LicenseRef-Proprietary"
+publish = false
+default-run = "cajitard"
+
+[features]
+default = ["desktop"]
+# Real windowed app (CI builds). The Linux box renders screenshots with only the software renderer.
+desktop = ["slint/backend-winit", "slint/renderer-femtovg", "slint/accessibility", "dep:rfd", "dep:arboard"]
+
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "image-default-formats"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+rand = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+directories = "6"
+anyhow = "1"
+png = "0.17"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Only to turn on image decoding for embedded @image-url PNGs when building without a windowing backend (box screenshots).
+i-slint-core = { version = "=1.18.1", default-features = false, features = ["image-decoders", "svg"] }
+rfd = { version = "0.15", optional = true }
+arboard = { version = "3", optional = true, default-features = false }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
