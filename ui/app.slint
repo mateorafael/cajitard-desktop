@@ -11,8 +11,14 @@ import { Pic, Ico, Bubble, Outline, Field } from "widgets.slint";
 import { Pos, PosScreen, Tab, Tile, CartRow } from "pos.slint";
 import { Co, CheckoutScreen, PayLine } from "checkout.slint";
 import { Rcpt, ReceiptScreen, Mn, MenuScreen, MenuEntry, Ab, AboutScreen } from "screens.slint";
+import { Chip, L2 } from "kit.slint";
+import { Fx, FacturasScreen, InvRowV, Fd, FacturaScreen, Sh, SalesScreen, SaleV } from "facturas.slint";
+import { Cq, CuadreScreen, RefV } from "cuadre.slint";
+import { Rp, ReportesScreen, Kpi, Bar, Share, TopV } from "reportes.slint";
+import { Cat, CatalogScreen, CatV, FolderV, Ei, EditItemScreen, Ef, EditFolderScreen, St, SettingsScreen, Tx, TaxesScreen, Pr, PrinterScreen } from "admin.slint";
 
-export { C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic }
+export { C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
+    Chip, L2, Fx, InvRowV, Fd, Sh, SaleV, Cq, RefV, Rp, Kpi, Bar, Share, TopV, Cat, CatV, FolderV, Ei, Ef, St, Tx, Pr }
 
 export global Oa {
     in-out property <bool> open;
@@ -93,6 +99,17 @@ export component AppWindow inherits Window {
     if screen == "receipt": ReceiptScreen { }
     if screen == "menu": MenuScreen { }
     if screen == "about": AboutScreen { }
+    if screen == "invoices": FacturasScreen { }
+    if screen == "invoice": FacturaScreen { }
+    if screen == "sales": SalesScreen { }
+    if screen == "cash": CuadreScreen { }
+    if screen == "analytics": ReportesScreen { }
+    if screen == "catalog": CatalogScreen { }
+    if screen == "item": EditItemScreen { }
+    if screen == "folder": EditFolderScreen { }
+    if screen == "settings": SettingsScreen { }
+    if screen == "taxes": TaxesScreen { }
+    if screen == "printer": PrinterScreen { }
     if Oa.open: OpenAmountDialog { }
     if toast != "": Rectangle {
         y: parent.height - self.height - 28px; x: (parent.width - self.width) / 2;

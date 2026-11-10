@@ -1,0 +1,204 @@
+// Reportes: hero total vs previous period, KPIs, chart, formas de pago, más vendidos, horas pico, carpetas, detalle, PDF/Excel — ReportsScreen.kt.
+import { C, T, Icons } from "theme.slint";
+import { Pic, Picture, Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { Chip, L2, Tone, SmallChip, Section, Line2, CardTitle, Dialog } from "kit.slint";
+
+export struct Kpi { label: string, value: string, sub: string, color: color, icon: image }
+export struct Bar { h: float, label: string, sel: bool, show-label: bool }
+export struct Share { label: string, pct: string, amount: string, color: color, frac: float }
+export struct TopV { pic: Pic, rank: int, name: string, amount: string, frac: float, qty: string }
+
+export global Rp {
+    in property <[Chip]> periods;
+    in property <string> label;
+    in property <string> total;
+    in property <bool> has-change;
+    in property <bool> up;
+    in property <string> change;
+    in property <string> vs;
+    in property <string> no-prev;
+    in property <string> sales-n;
+    in property <bool> empty;
+    in property <[Kpi]> kpis1;
+    in property <[Kpi]> kpis2;
+    in property <[Bar]> bars;
+    in property <string> sel-total;
+    in property <string> sel-label;
+    in property <[Share]> pays;
+    in property <string> paid;
+    in property <[TopV]> top;
+    in property <[Bar]> hours;
+    in property <string> peak;
+    in property <[Share]> cats;
+    in property <[L2]> detail;
+    in property <bool> detail-more;
+    in-out property <bool> detail-open;
+    in-out property <bool> custom-open;
+    in-out property <string> custom-from;
+    in-out property <string> custom-to;
+    in property <string> custom-error;
+    callback back();
+    callback period(int);
+    callback pick-bar(int);
+    callback pdf();
+    callback xlsx();
+    callback go-cash();
+    callback go-invoices();
+    callback custom-apply();
+}
+
+component RCard inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+    in property <color> tint: C.primary;
+    background: C.paper; border-radius: 28px; border-width: 1px; border-color: C.line;
+    drop-shadow-blur: 4px; drop-shadow-color: #00000018; drop-shadow-offset-y: 1px;
+    VerticalLayout { padding: 20px; spacing: 10px; alignment: start;
+        CardTitle { text: root.title; icon: root.icon; tint: root.tint; }
+        @children }
+}
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: 64px; border-radius: 18px; background: tint.transparentize(enabled ? (ta.has-hover ? 84% : 90%) : 96%);
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } mouse-cursor: pointer; }
+    HorizontalLayout { padding-left: 16px; spacing: 12px; alignment: start;
+        Ico { source: root.icon; tint: enabled ? root.tint : C.muted; width: 26px; height: 26px; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; font-size: 18px; font-weight: 600; color: enabled ? C.ink : C.muted; vertical-alignment: center; } }
+}
+
+component KpiCard inherits Rectangle {
+    in property <Kpi> k;
+    horizontal-stretch: 1; preferred-width: 1px; min-height: 140px;
+    border-radius: 20px; background: k.label == "" ? transparent : C.paper; border-width: k.label == "" ? 0px : 1px; border-color: C.line;
+    if k.label != "": VerticalLayout { padding: 16px; spacing: 4px; alignment: start;
+        Rectangle { width: 40px; height: 40px; border-radius: 12px; background: k.color.transparentize(88%);
+            Ico { source: k.icon; tint: k.color; width: 22px; height: 22px; } }
+        Text { text: k.label; font-size: 16px; color: C.muted; overflow: elide; }
+        Text { text: k.value; font-size: 24px; font-weight: 800; color: C.ink; overflow: elide; }
+        if k.sub != "": Text { text: k.sub; font-size: 14px; color: C.muted; wrap: word-wrap; } }
+}
+
+component StackBar inherits Rectangle {
+    in property <[Share]> parts;
+    height: 14px; border-radius: 7px; background: C.chip; clip: true;
+    HorizontalLayout { for p in parts: Rectangle { horizontal-stretch: p.frac; preferred-width: 0px; min-width: 0px; background: p.color; } }
+}
+
+component ShareRow inherits HorizontalLayout {
+    in property <Share> s;
+    spacing: 10px;
+    Rectangle { width: 14px; height: 14px; border-radius: 7px; background: s.color; y: (parent.height - self.height) / 2; }
+    Text { text: s.label; font-size: 17px; color: C.ink; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+    Text { text: s.pct; font-size: 15px; color: C.muted; vertical-alignment: center; }
+    Text { text: s.amount; font-size: 17px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+}
+
+export component ReportesScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("analytics"); back => { Rp.back(); } }
+        HorizontalLayout { padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 4px; spacing: 8px; alignment: start;
+            for p[i] in Rp.periods: SmallChip { h: 56px; text: p.label; on: p.on; clicked => { Rp.period(i); } } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 16px; spacing: 16px;
+                Rectangle { border-radius: 28px; background: @linear-gradient(90deg, #14918A 0%, C.primary-dark 100%); clip: true;
+                    Rectangle { x: parent.width * 0.82; y: -parent.height * 0.4; width: parent.height * 1.8; height: self.width; border-radius: self.width / 2; background: #FFFFFF10; }
+                    VerticalLayout { padding: 24px; spacing: 4px;
+                        Text { text: Rp.label; color: #FFFFFFD9; font-size: 17px; }
+                        Text { text: T.t("rp_total"); color: white; font-size: 20px; font-weight: 600; }
+                        Text { text: Rp.total; color: white; font-size: 48px; font-weight: 800; }
+                        HorizontalLayout { spacing: 10px; alignment: start;
+                            if Rp.has-change: Rectangle { height: 34px; width: ch.preferred-width + 44px; border-radius: 17px; background: Rp.up ? #DCFCE7 : #FEE4E2;
+                                HorizontalLayout { padding-left: 10px; spacing: 4px; alignment: start;
+                                    Ico { source: Rp.up ? Icons.trending-up : Icons.trending-down; tint: Rp.up ? C.ok : C.danger; width: 20px; height: 20px; y: 7px; }
+                                    ch := Text { text: Rp.change; color: Rp.up ? C.ok : C.danger; font-weight: 700; font-size: 17px; vertical-alignment: center; } } }
+                            if Rp.has-change: Text { text: Rp.vs; color: #FFFFFFE6; font-size: 16px; vertical-alignment: center; }
+                            if Rp.no-prev != "": Text { text: Rp.no-prev; color: #FFFFFFE6; font-size: 16px; } }
+                        Text { text: Rp.sales-n; color: #FFFFFFE6; font-size: 17px; }
+                    }
+                }
+                if Rp.empty: RCard { title: T.t("rp_empty_t"); icon: Icons.insights;
+                    Para { text: T.t("rp_empty_b"); color: C.muted; font-size: 18px; } }
+                if !Rp.empty: HorizontalLayout { spacing: 12px; for k in Rp.kpis1: KpiCard { k: k; } }
+                if !Rp.empty && Rp.kpis2.length > 0: HorizontalLayout { spacing: 12px; for k in Rp.kpis2: KpiCard { k: k; } }
+                if !Rp.empty: HorizontalLayout { spacing: 16px;
+                    RCard { horizontal-stretch: 1.6; preferred-width: 1px; title: T.t("rp_chart"); icon: Icons.bar-chart;
+                        HorizontalLayout { spacing: 8px; alignment: start;
+                            Text { text: Rp.sel-total; font-size: 24px; font-weight: 800; color: C.ink; }
+                            Text { text: Rp.sel-label; font-size: 16px; color: C.muted; vertical-alignment: bottom; } }
+                        Rectangle { height: 220px;
+                            for k in [1, 2, 3]: Rectangle { y: (parent.height - 22px) * (1 - k / 3); height: 1px; background: C.line; }
+                            for b[i] in Rp.bars: Rectangle {
+                                property <length> slot: parent.width / max(1, Rp.bars.length);
+                                property <length> bw: min(slot * 0.62, 48px);
+                                property <length> bh: max(3px, (parent.height - 22px) * b.h);
+                                x: i * slot; width: slot; height: parent.height;
+                                Rectangle { x: (slot - bw) / 2; width: bw; y: parent.height - 22px - bh; height: bh; border-radius: b.h > 0 ? min(bw / 2, 8px) : 2px;
+                                    background: b.h <= 0 ? C.chip : b.sel ? @linear-gradient(180deg, C.accent 0%, #E08A1E 100%) : @linear-gradient(180deg, #14918A 0%, C.primary 100%); }
+                                if b.show-label: Text { y: parent.height - 18px; width: slot; text: b.label; font-size: 12px; color: C.muted; horizontal-alignment: center; }
+                                TouchArea { clicked => { Rp.pick-bar(i); } mouse-cursor: pointer; } } } }
+                    RCard { horizontal-stretch: 1; preferred-width: 1px; title: T.t("rp_pay"); icon: Icons.credit-card; tint: C.ok;
+                        if Rp.pays.length == 0: Para { text: T.t("rp_none"); color: C.muted; }
+                        if Rp.pays.length > 0: HorizontalLayout { Text { text: T.t("rp_paid"); color: C.muted; font-size: 15px; horizontal-stretch: 1; } Text { text: Rp.paid; font-size: 20px; font-weight: 800; color: C.ink; } }
+                        if Rp.pays.length > 0: StackBar { parts: Rp.pays; height: 22px; border-radius: 11px; }
+                        for p in Rp.pays: ShareRow { s: p; } } }
+                if !Rp.empty: HorizontalLayout { spacing: 16px;
+                    RCard { horizontal-stretch: 1.6; preferred-width: 1px; title: T.t("top_items"); icon: Icons.emoji-events; tint: #E08A1E;
+                        if Rp.top.length == 0: Para { text: T.t("rp_none"); color: C.muted; }
+                        for p in Rp.top: HorizontalLayout { spacing: 14px; padding-top: 6px; padding-bottom: 6px;
+                            Rectangle { width: 52px; height: 52px;
+                                Picture { pic: p.pic; radius: 14px; letter-size: 22px; }
+                                if p.rank <= 3: Rectangle { x: -6px; y: -6px; width: 22px; height: 22px; border-radius: 11px;
+                                    background: p.rank == 1 ? #F2A33A : p.rank == 2 ? #9AA4AE : #C2783C;
+                                    Text { text: p.rank; color: white; font-size: 12px; font-weight: 700; } } }
+                            VerticalLayout { horizontal-stretch: 1; spacing: 4px; alignment: center;
+                                HorizontalLayout { Text { text: p.name; font-size: 18px; font-weight: 600; color: C.ink; horizontal-stretch: 1; overflow: elide; } Text { text: p.amount; font-size: 18px; font-weight: 700; color: C.ink; } }
+                                HorizontalLayout { spacing: 10px;
+                                    Rectangle { horizontal-stretch: 1; height: 8px; border-radius: 4px; background: C.chip; y: 6px;
+                                        Rectangle { x: 0; width: parent.width * p.frac; height: 8px; border-radius: 4px; background: @linear-gradient(90deg, #14918A 0%, C.primary 100%); } }
+                                    Text { text: p.qty; font-size: 15px; color: C.muted; } } } } }
+                    VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; spacing: 16px; alignment: start;
+                        RCard { title: T.t("rp_hours"); icon: Icons.schedule; tint: #C2410C;
+                            if Rp.peak == "": Para { text: T.t("rp_none"); color: C.muted; }
+                            if Rp.peak != "": Para { text: Rp.peak; }
+                            if Rp.peak != "": Rectangle { height: 110px;
+                                for b[i] in Rp.hours: Rectangle {
+                                    property <length> slot: parent.width / max(1, Rp.hours.length);
+                                    property <length> bh: max(3px, (parent.height - 18px) * b.h);
+                                    x: i * slot; width: slot; height: parent.height;
+                                    Rectangle { x: slot * 0.15; width: slot * 0.7; y: parent.height - 18px - bh; height: bh; border-radius: 4px;
+                                        background: #FFE8CC.mix(#C2410C, 1 - b.h); }
+                                    if b.show-label: Text { y: parent.height - 15px; width: slot * 3; x: 0; text: b.label; font-size: 11px; color: C.muted; } } } }
+                        if Rp.cats.length > 0: RCard { title: T.t("rp_cats"); icon: Icons.category; tint: #3B5BDB;
+                            StackBar { parts: Rp.cats; }
+                            for p in Rp.cats: ShareRow { s: p; } } } }
+                if !Rp.empty: HorizontalLayout { spacing: 16px;
+                    RCard { horizontal-stretch: 1.6; preferred-width: 1px; title: T.t("rp_detail"); icon: Icons.receipt-long; tint: C.muted;
+                        Para { text: T.t("rp_detail_help"); color: C.muted; font-size: 16px; }
+                        for d[i] in Rp.detail: VerticalLayout { visible: Rp.detail-open || i < 4; height: Rp.detail-open || i < 4 ? self.preferred-height : 0px;
+                            Line2 { d: d; padding-top: 8px; padding-bottom: 8px; } Rectangle { height: 1px; background: C.line; } }
+                        if Rp.detail-more: HorizontalLayout { alignment: start;
+                            Outline { text: T.t(Rp.detail-open ? "rp_less" : "rp_more"); clicked => { Rp.detail-open = !Rp.detail-open; } } } }
+                    RCard { horizontal-stretch: 1; preferred-width: 1px; title: T.t("rp_actions"); icon: Icons.ios-share;
+                        Action { text: T.t("rp_pdf"); icon: Icons.picture-as-pdf; tint: C.danger; clicked => { Rp.pdf(); } }
+                        Action { text: T.t("rp_xlsx"); icon: Icons.table-chart; tint: C.ok; clicked => { Rp.xlsx(); } }
+                        Action { text: T.t("rp_cash"); icon: Icons.account-balance-wallet; tint: C.primary; clicked => { Rp.go-cash(); } }
+                        Action { text: T.t("rp_invoices"); icon: Icons.receipt-long; tint: #3B5BDB; clicked => { Rp.go-invoices(); } } } }
+            }
+        }
+    }
+    if Rp.custom-open: Dialog {
+        title: T.t("rp_pick"); ok-text: T.t("rp_apply"); w: 520px;
+        ok => { Rp.custom-apply(); }
+        cancel => { Rp.custom-open = false; }
+        HorizontalLayout { spacing: 12px;
+            Field { horizontal-stretch: 1; label: T.lang == "es" ? "Desde (AAAA-MM-DD)" : "From (YYYY-MM-DD)"; text <=> Rp.custom-from; }
+            Field { horizontal-stretch: 1; label: T.lang == "es" ? "Hasta (AAAA-MM-DD)" : "To (YYYY-MM-DD)"; text <=> Rp.custom-to; } }
+        if Rp.custom-error != "": Para { text: Rp.custom-error; color: C.danger; }
+    }
+}

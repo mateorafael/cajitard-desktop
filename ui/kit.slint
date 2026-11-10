@@ -1,0 +1,112 @@
+// Small shared pieces for the phase-2 screens (Chip, Pill, SumCard, Line2, Dialog…), same look as the Android ones.
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, Para, Field } from "widgets.slint";
+
+export struct Chip { label: string, on: bool }
+export struct L2 { l: string, r: string, big: bool, tone: int }
+
+export global Tone {
+    // 0 ink, 1 muted, 2 danger, 3 ok, 4 warn, 5 primary
+    public pure function c(t: int) -> color {
+        if t == 1 { return C.muted; }
+        if t == 2 { return C.danger; }
+        if t == 3 { return C.ok; }
+        if t == 4 { return C.warn; }
+        if t == 5 { return C.primary; }
+        return C.ink;
+    }
+}
+
+export component SmallChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <length> h: 56px;
+    callback clicked();
+    height: h; min-width: lbl.preferred-width + 36px; preferred-width: lbl.preferred-width + 36px; horizontal-stretch: 0;
+    border-radius: h / 2; background: on ? C.primary : ta.has-hover ? C.line : C.chip;
+    animate background { duration: 150ms; }
+    lbl := Text { text: root.text; color: on ? white : C.ink; font-size: 17px; font-weight: 600; }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> fill: C.muted;
+    height: 30px; width: t.preferred-width + 24px; border-radius: 15px; background: fill;
+    t := Text { text: root.text; color: white; font-size: 14px; font-weight: 700; }
+}
+
+export component Section inherits Text {
+    font-size: 19px; font-weight: 700; color: C.ink; wrap: word-wrap;
+}
+
+export component Line2 inherits HorizontalLayout {
+    in property <L2> d;
+    spacing: 10px;
+    Text { text: d.l; font-size: d.big ? 22px : 17px; font-weight: d.big ? 800 : 400; color: Tone.c(d.tone); horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
+    Text { text: d.r; font-size: d.big ? 22px : 17px; font-weight: d.big ? 800 : 600; color: Tone.c(d.tone); horizontal-alignment: right; vertical-alignment: center; }
+}
+
+export component SumCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    background: C.paper; border-radius: C.card; border-width: 1px; border-color: C.line;
+    drop-shadow-blur: 3px; drop-shadow-color: #00000014; drop-shadow-offset-y: 1px;
+    min-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 14px; spacing: 2px;
+        Text { text: root.label; font-size: 15px; color: C.muted; overflow: elide; }
+        Text { text: root.value; font-size: 24px; font-weight: 800; color: C.ink; overflow: elide; }
+        if root.sub != "": Text { text: root.sub; font-size: 13px; color: C.muted; overflow: elide; }
+    }
+}
+
+// Icon + title header of a card (RCard / StepCard style).
+export component CardTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint: C.primary;
+    spacing: 10px; alignment: start;
+    Rectangle { width: 36px; height: 36px; border-radius: 18px; background: tint.transparentize(88%);
+        Ico { source: root.icon; tint: root.tint; width: 20px; height: 20px; } }
+    Text { text: root.text; font-size: 20px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+}
+
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> ok-text: T.t("ok");
+    in property <color> ok-fill: C.primary;
+    in property <bool> ok-enabled: true;
+    in property <length> w: 560px;
+    callback ok();
+    callback cancel();
+    background: #00000066;
+    TouchArea { clicked => { root.cancel(); } }
+    Rectangle {
+        width: min(root.w, root.width - 48px); height: col.preferred-height; background: C.paper; border-radius: 28px;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+        TouchArea { }
+        col := VerticalLayout {
+            padding: 24px; spacing: 14px;
+            Text { text: root.title; font-size: 24px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+            if root.body != "": Para { text: root.body; }
+            @children
+            HorizontalLayout { alignment: end; spacing: 10px;
+                Outline { text: T.t("cancel"); clicked => { root.cancel(); } }
+                Bubble { min-h: 64px; text: root.ok-text; fill: root.ok-fill; enabled: root.ok-enabled; clicked => { root.ok(); } } }
+        }
+    }
+}
+
+// On/off switch (Material Switch).
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled();
+    width: 64px; height: 40px; border-radius: 20px; background: on ? C.primary : #C9CEC6;
+    animate background { duration: 150ms; }
+    Rectangle { x: on ? parent.width - self.width - 6px : 6px; y: 6px; width: 28px; height: 28px; border-radius: 14px; background: white;
+        animate x { duration: 150ms; } }
+    TouchArea { clicked => { root.toggled(); } mouse-cursor: pointer; }
+}

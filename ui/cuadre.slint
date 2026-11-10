@@ -1,0 +1,177 @@
+// Cuadre de caja: 3 steps (abrir, ventas del día, cerrar), devoluciones de hoy, propina del día — CuadreScreen.kt.
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para } from "widgets.slint";
+import { L2, Tone, Section, Line2 } from "kit.slint";
+
+export struct RefV { id: string, time: string, sale: string, returned: string, paid: string, cash: bool }
+
+export global Cq {
+    in property <int> active;          // 1 open, 3 close, 0 day done
+    in property <bool> closed-view;
+    in property <bool> never-blocks;
+    // step 1
+    in property <bool> s1-done;
+    in property <bool> s1-show;        // shows the amount (not the input)
+    in property <string> s1-amount;
+    in property <string> s1-note;
+    in property <bool> s1-can-fix;
+    in-out property <string> open-amt;
+    in property <bool> open-ok;
+    // step 2
+    in property <string> sales;
+    in property <string> tickets;
+    in property <[L2]> methods;
+    in property <string> tip;
+    in property <string> tip-sub;
+    in property <int> refunds-n;
+    in property <string> refunds-title;
+    in property <string> refunds-total;
+    in property <string> net;
+    in property <bool> refunds-open;
+    // step 3 (open)
+    in property <string> expected;
+    in property <string> formula;
+    in property <string> since-note;
+    in-out property <string> counted;
+    in property <string> result;
+    in property <int> result-tone;
+    in property <bool> can-close;
+    // step 3 (closed)
+    in property <string> c-result;
+    in property <int> c-tone;
+    in property <string> c-expected;
+    in property <string> c-counted;
+    in property <string> c-at;
+    in property <[RefV]> refunds;
+    in property <string> msg;
+    callback back();
+    callback open-edited(string);
+    callback do-open();
+    callback fix();
+    callback counted-edited(string);
+    callback do-close();
+    callback toggle-refunds();
+    callback see-sale(string);
+    callback print();
+    callback share();
+    callback reopen();
+}
+
+component StepCard inherits Rectangle {
+    in property <int> n;
+    in property <string> title;
+    in property <bool> active;
+    in property <bool> done;
+    border-radius: 28px; background: active ? C.paper : #FBFBFA; border-width: active ? 3px : 1px; border-color: active ? C.primary : C.line;
+    drop-shadow-blur: active ? 8px : 2px; drop-shadow-color: #0000001f; drop-shadow-offset-y: 2px;
+    VerticalLayout {
+        padding: 24px; spacing: 12px; alignment: start;
+        HorizontalLayout { spacing: 14px; alignment: start;
+            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: done ? C.ok : active ? C.primary : C.chip;
+                if done: Ico { source: Icons.check; tint: white; width: 32px; height: 32px; }
+                if !done: Text { text: n; font-size: 24px; font-weight: 800; color: active ? white : C.muted; } }
+            Text { text: root.title; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; wrap: word-wrap; }
+        }
+        @children
+    }
+}
+
+component MoneyInput inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text;
+    callback edited(string);
+    callback accepted();
+    height: 96px;
+    VerticalLayout { spacing: 4px;
+        Text { text: root.label; font-size: 16px; color: inp.has-focus ? C.primary : C.muted; font-weight: 600; }
+        Rectangle { height: 72px; border-radius: 20px; background: C.paper; border-width: inp.has-focus ? 2px : 1px; border-color: inp.has-focus ? C.primary : #D5D9D1;
+            HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 6px;
+                Text { text: "RD$"; font-size: 28px; font-weight: 700; color: C.muted; vertical-alignment: center; }
+                inp := TextInput { text <=> root.text; font-size: 32px; color: C.ink; vertical-alignment: center; single-line: true; input-type: decimal;
+                    edited => { root.edited(self.text); } accepted => { root.accepted(); } } } } }
+}
+
+export component CuadreScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("cash"); back => { Cq.back(); } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 24px; spacing: 16px;
+                if Cq.never-blocks: Text { text: T.t("cq_never_blocks"); font-size: 17px; color: C.muted; }
+                HorizontalLayout { spacing: 16px;
+                    StepCard { horizontal-stretch: 1; preferred-width: 1px; n: 1; title: T.t("cq_step1"); active: Cq.active == 1; done: Cq.s1-done;
+                        if Cq.s1-show: Text { text: Cq.s1-amount; font-size: 44px; font-weight: 800; color: C.ink; }
+                        if Cq.s1-show: Para { text: Cq.s1-note; color: C.muted; font-size: 18px; }
+                        if Cq.s1-show && Cq.s1-can-fix: HorizontalLayout { alignment: start;
+                            Outline { text: T.t("cq_fix"); icon: Icons.edit; has-icon: true; clicked => { Cq.fix(); } } }
+                        if !Cq.s1-show: Para { text: T.t("cq_open_hint"); color: C.muted; font-size: 18px; }
+                        if !Cq.s1-show: MoneyInput { label: T.t("cq_amount"); text <=> Cq.open-amt; edited(v) => { Cq.open-edited(v); } accepted => { if Cq.open-ok { Cq.do-open(); } } }
+                        if !Cq.s1-show: Bubble { text: T.t("cq_ok"); min-h: 84px; enabled: Cq.open-ok; clicked => { Cq.do-open(); } }
+                    }
+                    StepCard { horizontal-stretch: 1; preferred-width: 1px; n: 2; title: T.t("cq_step2"); active: false; done: Cq.closed-view;
+                        Text { text: Cq.sales; font-size: 44px; font-weight: 800; color: C.primary-dark; }
+                        Para { text: Cq.tickets; color: C.muted; font-size: 18px; }
+                        if Cq.methods.length > 0: Rectangle { border-radius: 18px; background: C.bg;
+                            VerticalLayout { padding-left: 16px; padding-right: 16px; padding-top: 10px; padding-bottom: 10px; spacing: 4px;
+                                for m in Cq.methods: Line2 { d: m; } } }
+                        if Cq.tip != "": Rectangle { border-radius: 18px; background: #FFF4E0;
+                            VerticalLayout { padding: 14px; spacing: 4px;
+                                HorizontalLayout { spacing: 10px;
+                                    Ico { source: Icons.volunteer-activism; tint: #9A5B00; width: 26px; height: 26px; }
+                                    Text { text: T.t("cq_tip"); font-size: 18px; font-weight: 700; color: #9A5B00; horizontal-stretch: 1; vertical-alignment: center; }
+                                    Text { text: Cq.tip; font-size: 20px; font-weight: 700; color: #9A5B00; vertical-alignment: center; } }
+                                Para { text: Cq.tip-sub; font-size: 15px; } } }
+                        if Cq.refunds-n > 0: Rectangle { border-radius: 18px; background: #FDF0EE; border-width: 1px; border-color: #F6C9C4; min-height: 64px;
+                            TouchArea { clicked => { Cq.toggle-refunds(); } mouse-cursor: pointer; }
+                            HorizontalLayout { padding-left: 16px; padding-right: 12px; spacing: 10px;
+                                Ico { source: Icons.undo; tint: C.danger; y: (parent.height - self.height) / 2; }
+                                VerticalLayout { horizontal-stretch: 1; alignment: center;
+                                    Text { text: Cq.refunds-title; font-size: 17px; font-weight: 600; color: C.danger; }
+                                    Text { text: T.t(Cq.refunds-open ? "cq_refunds_hide" : "cq_refunds_see"); font-size: 15px; color: C.muted; } }
+                                Text { text: "−" + Cq.refunds-total; font-size: 18px; font-weight: 700; color: C.danger; vertical-alignment: center; }
+                                Ico { source: Cq.refunds-open ? Icons.expand-less : Icons.expand-more; tint: C.danger; y: (parent.height - self.height) / 2; } } }
+                        if Cq.refunds-n > 0: Line2 { d: { l: T.t("cq_net"), r: Cq.net, tone: 1 }; }
+                    }
+                    StepCard { horizontal-stretch: 1; preferred-width: 1px; n: 3; title: T.t("cq_step3"); active: Cq.active == 3; done: Cq.closed-view;
+                        if !Cq.closed-view: Text { text: T.t("cq_should_have"); font-size: 18px; color: C.muted; }
+                        if !Cq.closed-view: Text { text: Cq.expected; font-size: 36px; font-weight: 800; color: C.ink; }
+                        if !Cq.closed-view: Para { text: Cq.formula; color: C.muted; font-size: 16px; }
+                        if !Cq.closed-view && Cq.since-note != "": Para { text: Cq.since-note; color: C.warn; font-size: 15px; }
+                        if !Cq.closed-view: Para { text: T.t("cq_count_hint"); font-size: 18px; font-weight: 500; }
+                        if !Cq.closed-view: MoneyInput { label: T.t("cq_counted"); text <=> Cq.counted; edited(v) => { Cq.counted-edited(v); } accepted => { if Cq.can-close { Cq.do-close(); } } }
+                        if !Cq.closed-view && Cq.result != "": Text { text: Cq.result; font-size: 17px; font-weight: 600; color: Tone.c(Cq.result-tone); }
+                        if !Cq.closed-view: Bubble { text: T.t("cq_close"); min-h: 84px; enabled: Cq.can-close; clicked => { Cq.do-close(); } }
+                        if Cq.closed-view: Rectangle { border-radius: 22px; min-height: 80px;
+                            background: Cq.c-tone == 3 ? #E3F4E8 : Cq.c-tone == 4 ? C.accent-soft : #FDE8E6;
+                            Text { text: Cq.c-result; font-size: 30px; font-weight: 800; color: Tone.c(Cq.c-tone); horizontal-alignment: center; wrap: word-wrap; width: parent.width - 24px; } }
+                        if Cq.closed-view: HorizontalLayout {
+                            VerticalLayout { horizontal-stretch: 1; Text { text: T.t("cq_should_have"); font-size: 16px; color: C.muted; } Text { text: Cq.c-expected; font-size: 24px; font-weight: 800; color: C.ink; } }
+                            VerticalLayout { horizontal-stretch: 1; Text { text: T.t("cq_counted"); font-size: 16px; color: C.muted; } Text { text: Cq.c-counted; font-size: 24px; font-weight: 800; color: C.ink; } } }
+                        if Cq.closed-view: Para { text: Cq.c-at; color: C.muted; }
+                        if Cq.closed-view: Outline { text: T.t("cq_print"); icon: Icons.print; has-icon: true; clicked => { Cq.print(); } }
+                        if Cq.closed-view: Outline { text: T.t("copy_text"); icon: Icons.content-copy; has-icon: true; clicked => { Cq.share(); } }
+                        if Cq.closed-view: Outline { text: T.t("cq_reopen"); clicked => { Cq.reopen(); } }
+                    }
+                }
+                if Cq.refunds-open && Cq.refunds.length > 0: Card {
+                    pad: 24px;
+                    HorizontalLayout { spacing: 14px;
+                        Rectangle { width: 52px; height: 52px; border-radius: 26px; background: #FDF0EE; Ico { source: Icons.undo; tint: C.danger; width: 28px; height: 28px; } }
+                        Text { text: T.t("cq_refunds_today"); font-size: 24px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        Text { text: "−" + Cq.refunds-total; font-size: 22px; font-weight: 800; color: C.danger; vertical-alignment: center; } }
+                    for r[i] in Cq.refunds: VerticalLayout { spacing: 8px;
+                        if i > 0: Rectangle { height: 1px; background: C.line; }
+                        HorizontalLayout { spacing: 20px; padding-top: 4px; padding-bottom: 4px;
+                            Text { width: 130px; text: r.time; font-size: 22px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+                            VerticalLayout { horizontal-stretch: 1; spacing: 4px;
+                                Text { text: r.sale; font-size: 17px; color: C.muted; wrap: word-wrap; }
+                                Text { text: r.returned; font-size: 18px; font-weight: 500; color: C.ink; wrap: word-wrap; }
+                                Text { text: r.paid; font-size: 17px; font-weight: 600; color: r.cash ? C.danger : C.muted; wrap: word-wrap; }
+                                if !r.cash: Text { text: T.t("cq_not_cash"); font-size: 15px; color: C.muted; } }
+                            Outline { width: 180px; y: (parent.height - self.height) / 2; text: T.t("cq_see_sale"); clicked => { Cq.see-sale(r.id); } } } }
+                }
+                if Cq.msg != "": Para { text: Cq.msg; color: C.warn; }
+            }
+        }
+    }
+}

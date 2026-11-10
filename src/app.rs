@@ -14,6 +14,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub mod ops;
+pub use ops::Plat;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Default, Clone)]
@@ -48,6 +51,7 @@ pub struct App {
     pub toast: String,
     pub oa_amt: String,
     pub update: Option<crate::update::Entry>,
+    pub ops: ops::Ops,
     images: HashMap<String, Image>,
 }
 
@@ -72,11 +76,11 @@ pub fn key_input(cur: &str, k: &str, decimals: usize) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Shape { Tile, Circle, Row }
+pub enum Shape { Tile, Circle, Row, Big }
 
 /// Cover-crop to the target box and paint transparent corners (anti-aliased). Sizes are 2x the logical size.
 pub fn thumb(path: &Path, shape: Shape) -> Option<Image> {
-    let (w, h, r_top, r_bottom) = match shape { Shape::Tile => (400u32, 339u32, 48.0f32, 0.0f32), Shape::Circle => (104, 104, 52.0, 52.0), Shape::Row => (128, 128, 32.0, 32.0) };
+    let (w, h, r_top, r_bottom) = match shape { Shape::Tile => (400u32, 339u32, 48.0f32, 0.0f32), Shape::Circle => (104, 104, 52.0, 52.0), Shape::Row => (128, 128, 32.0, 32.0), Shape::Big => (600, 600, 56.0, 56.0) };
     let src = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
     let mut img = src.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8();
     let cover = |x: f32, y: f32, r: f32, cx: f32, cy: f32| -> f32 { if r <= 0.0 { return 1.0; } let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt(); (r - d + 0.5).clamp(0.0, 1.0) };
@@ -111,7 +115,7 @@ impl App {
         let _ = repos::cash_current_or_open(&conn); // automatic, invisible cash session (fondo 0) — same as Android
         let mut a = App { conn, data_dir: data_dir.into(), img_dir, lang, screen: "pos".into(), cats: vec![], items: vec![], sel: None, cart: vec![], global: None,
             tip_on, tip_waived: false, checkout_key: ids::uuid_v7(), co: CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() },
-            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, images: HashMap::new() };
+            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, ops: ops::Ops::default(), images: HashMap::new() };
         a.reload()?;
         Ok(a)
     }
@@ -168,8 +172,10 @@ impl App {
     pub fn start_checkout(&mut self) {
         let keep = (self.co.rnc.clone(), self.co.buyer.clone());
         self.co = CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() };
-        (self.co.rnc, self.co.buyer) = (String::new(), String::new());
         let _ = keep;
+        // "Editar": the corrected sale keeps the buyer of the one it replaces
+        let (rnc, buyer) = self.ops.replacing.as_ref().map(|r| (r.rnc.clone().unwrap_or_default(), r.buyer.clone().unwrap_or_default())).unwrap_or_default();
+        self.co.rnc = rnc; self.co.buyer = buyer.clone(); self.ops.prefill_buyer = Some(buyer);
         self.screen = "checkout".into();
     }
     fn paid(&self) -> i64 { self.co.payments.iter().map(|p| p.amount_minor).sum() }
@@ -210,9 +216,11 @@ impl App {
         let buyer = Some(self.co.buyer.trim()).filter(|s| !s.is_empty());
         let key = self.checkout_key.clone();
         let id = repos::checkout(&mut self.conn, &repos::CheckoutRequest { idempotency_key: &key, totals: &tot, payments: &all, buyer_rnc: rnc, buyer_name: buyer, note: None })?;
+        self.replace_old(&id);
         self.clear_cart();
         self.last_sale = Some(id.clone());
         self.receipt_msg.clear();
+        self.ops.stack = vec!["pos".into()];
         self.screen = "receipt".into();
         Ok(id)
     }
@@ -352,6 +360,7 @@ impl App {
         oa.set_amt(ss(&self.oa_amt));
         oa.set_amt_text(ss(format!("RD$ {}", if self.oa_amt.is_empty() { "0" } else { &self.oa_amt })));
         oa.set_can_add(amt > 0);
+        self.sync_ops(ui);
     }
 }
 
@@ -369,7 +378,8 @@ fn menu_icon(ui: &AppWindow, k: &str) -> Image {
 }
 
 /// Wire every UI callback to the shared state. `pick_zip` opens a file dialog (desktop) or returns None (headless).
-pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Option<PathBuf>>, copy: Rc<dyn Fn(&str)>) {
+pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
+    let (pick_zip, copy) = (plat.pick_zip.clone(), plat.copy.clone());
     let w = ui.as_weak();
     macro_rules! on {
         ($global:ty, $setter:ident, |$a:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
@@ -383,7 +393,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
     on!(Pos, on_back_to_all, |a| { a.sel = None; });
     let w3 = w.clone();
     on!(Pos, on_tap_tile, |a, kind: i32, id: SharedString| {
-        match kind { 0 => a.sel = Some(id.to_string()), 1 => a.add_item(&id, 1000), 3 => { a.oa_amt.clear(); w3.unwrap().global::<Oa>().set_open(true); } _ => a.toast = a.t("soon") }
+        match kind { 0 => a.sel = Some(id.to_string()), 1 => a.add_item(&id, 1000), 2 => { let f = a.sel.clone(); a.new_item(f); } 3 => { a.oa_amt.clear(); w3.unwrap().global::<Oa>().set_open(true); } _ => {} }
     });
     on!(Pos, on_inc, |a, k: SharedString| { if let Some(q) = a.cart.iter().find(|l| l.key == k.as_str()).map(|l| l.qty_milli) { a.set_qty(&k, q + 1000); } });
     on!(Pos, on_dec, |a, k: SharedString| { if let Some(q) = a.cart.iter().find(|l| l.key == k.as_str()).map(|l| l.qty_milli) { a.set_qty(&k, q - 1000); } });
@@ -391,10 +401,9 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
     on!(Pos, on_clear_cart, |a| { a.clear_cart(); });
     on!(Pos, on_toggle_tip, |a| { a.tip_waived = !a.tip_waived; });
     on!(Pos, on_pay, |a| { if !a.cart.is_empty() { a.start_checkout(); } });
-    on!(Pos, on_menu, |a| { a.screen = "menu".into(); });
+    on!(Pos, on_menu, |a| { a.go("menu"); });
     on!(Pos, on_toggle_lang, |a| { let l = if a.lang == "es" { "en" } else { "es" }; a.set_lang(l); });
     on!(Pos, on_configure, |a| { a.toast = a.t("soon"); });
-    on!(Pos, on_add_new, |a| { a.toast = a.t("soon"); });
     { let p = pick_zip.clone(); on!(Pos, on_import_products, |a| { import_with(&mut a, &*p); }); }
     // checkout
     on!(Co, on_back, |a| { a.screen = "pos".into(); });
@@ -410,21 +419,21 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
         if a.can_finish() { if let Err(e) = a.finish() { a.toast = format!("{e}"); } }
     }); }
     // receipt
-    on!(Rcpt, on_new_sale, |a| { a.screen = "pos".into(); a.sel = None; });
-    on!(Rcpt, on_print, |a| { a.receipt_msg = a.t("soon"); });
+    on!(Rcpt, on_new_sale, |a| { a.home(); a.sel = None; });
     { let c = copy.clone(); on!(Rcpt, on_copy, |a| { let (t, _) = a.receipt_text(); c(&t); a.receipt_msg = a.t("copied"); }); }
     // menu / about
-    on!(Mn, on_back, |a| { a.screen = "pos".into(); });
+    on!(Mn, on_back, |a| { a.back(); });
     let app_u = app.clone(); let w_u = w.clone();
+    let w4 = w.clone();
     { let p = pick_zip.clone(); on!(Mn, on_open, |a, k: SharedString| {
-        match k.as_str() { "about" => a.screen = "about".into(), "import_products" => { a.screen = "pos".into(); import_with(&mut a, &*p); }
+        match k.as_str() { "about" => a.go("about"), "import_products" => { a.home(); import_with(&mut a, &*p); }
             "upd_menu" => match a.update.clone() {
                 Some(e) => { crate::update::open_url(&e.url); a.toast = i18n::fmt(&a.t("upd_downloading_desktop"), &[&e.version_name]); }
                 None => { a.toast = a.t("upd_checking"); check_updates(&app_u, &w_u, true); }
             },
-            _ => a.toast = a.t("soon") }
+            k => if !ops::open_menu(&mut a, &w4.unwrap(), k) { a.toast = a.t("soon") } }
     }); }
-    on!(Ab, on_back, |a| { a.screen = "menu".into(); });
+    on!(Ab, on_back, |a| { a.back(); });
     // open amount
     on!(Oa, on_key, |a, k: SharedString| { a.oa_amt = key_input(&a.oa_amt, &k, 2); });
     { let w2 = w.clone(); on!(Oa, on_add, |a| {
@@ -444,6 +453,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, pick_zip: Rc<dyn Fn() -> Opti
         }
         a.sync(ui);
     }))); }
+    ops::wire(ui, app.clone(), plat.clone());
     // toast auto-hide
     let t_app = app.clone(); let t_w = w.clone();
     let timer = Box::leak(Box::new(slint::Timer::default()));

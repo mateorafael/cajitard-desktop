@@ -1,0 +1,214 @@
+// Facturas (list + detail with the correction window) and Ventas (devoluciones) — FacturasScreen.kt / OpsScreens.SalesScreen.
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { Chip, L2, Tone, SmallChip, Pill, Section, Line2, SumCard, Dialog } from "kit.slint";
+
+export struct InvRowV { id: string, encf: string, no-encf: bool, sub: string, buyer: string, rnc: string, total: string, itbis: string, pill: string, tone: int, hold: string }
+
+export global Fx {
+    in property <[Chip]> periods;
+    in property <[Chip]> statuses;
+    in property <[Chip]> types;
+    in-out property <string> search;
+    in property <string> s-count;
+    in property <string> s-sold;
+    in property <string> s-itbis;
+    in property <string> s-itbis-sub;
+    in property <string> s-cn;
+    in property <string> s-cn-sub;
+    in property <[InvRowV]> rows;
+    in property <bool> has-more;
+    in-out property <bool> custom-open;
+    in-out property <string> custom-from;
+    in-out property <string> custom-to;
+    in property <string> custom-error;
+    callback back();
+    callback period(int);
+    callback status(int);
+    callback type(int);
+    callback search-edited(string);
+    callback open(string);
+    callback more();
+    callback pdf();
+    callback xlsx();
+    callback custom-apply();
+}
+
+component InvRowView inherits Rectangle {
+    in property <InvRowV> r;
+    callback clicked();
+    height: 80px; border-radius: 18px; background: ta.has-hover ? #FAFBF9 : C.paper;
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 14px;
+        VerticalLayout { horizontal-stretch: 1.3; preferred-width: 1px; alignment: center;
+            Text { text: r.encf; font-family: "Roboto Mono"; font-weight: 700; font-size: 18px; color: r.no-encf ? C.muted : C.ink; overflow: elide; }
+            Text { text: r.sub; font-size: 14px; color: C.muted; overflow: elide; } }
+        VerticalLayout { horizontal-stretch: 1.2; preferred-width: 1px; alignment: center;
+            Text { text: r.buyer; font-size: 16px; color: C.ink; overflow: elide; }
+            Text { text: r.rnc; font-size: 14px; color: C.muted; } }
+        VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; alignment: center;
+            Text { text: r.total; font-size: 19px; font-weight: 700; color: C.ink; horizontal-alignment: right; }
+            Text { text: r.itbis; font-size: 14px; color: C.muted; horizontal-alignment: right; } }
+        VerticalLayout { width: 210px; alignment: center; spacing: 4px;
+            HorizontalLayout { alignment: end; Pill { text: r.pill; fill: Tone.c(r.tone); } }
+            if r.hold != "": Text { text: r.hold; font-size: 14px; color: C.warn; font-weight: 700; horizontal-alignment: right; } }
+    }
+}
+
+export component FacturasScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("invoices"); back => { Fx.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            Outline { text: "PDF"; icon: Icons.picture-as-pdf; has-icon: true; y: (parent.height - self.height) / 2; clicked => { Fx.pdf(); } }
+            Outline { text: "Excel"; icon: Icons.table-chart; has-icon: true; y: (parent.height - self.height) / 2; clicked => { Fx.xlsx(); } }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                HorizontalLayout { spacing: 8px;
+                    for p[i] in Fx.periods: SmallChip { text: p.label; on: p.on; clicked => { Fx.period(i); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle { width: 280px; height: 56px; border-radius: 18px; background: C.paper; border-width: si.has-focus ? 2px : 1px; border-color: si.has-focus ? C.primary : #C9CEC6;
+                        Ico { source: Icons.search; tint: C.muted; x: 14px; }
+                        si := TextInput { x: 48px; width: parent.width - 60px; height: parent.height; text <=> Fx.search; font-size: 18px; single-line: true; vertical-alignment: center;
+                            edited => { Fx.search-edited(self.text); } }
+                        if Fx.search == "": Text { x: 48px; text: T.t("inv_search"); color: C.muted; font-size: 17px; overflow: elide; width: parent.width - 60px; } }
+                }
+                HorizontalLayout { spacing: 8px; alignment: start;
+                    for s[i] in Fx.statuses: SmallChip { text: s.label; on: s.on; clicked => { Fx.status(i); } } }
+                HorizontalLayout { spacing: 8px; alignment: start;
+                    Text { text: T.t("inv_x_type") + ":"; font-size: 17px; color: C.muted; vertical-alignment: center; }
+                    for s[i] in Fx.types: SmallChip { text: s.label; on: s.on; clicked => { Fx.type(i); } } }
+                HorizontalLayout { spacing: 10px;
+                    SumCard { horizontal-stretch: 1; preferred-width: 1px; label: T.t("inv_count"); value: Fx.s-count; }
+                    SumCard { horizontal-stretch: 1.2; preferred-width: 1px; label: T.t("inv_sold"); value: Fx.s-sold; }
+                    SumCard { horizontal-stretch: 1.6; preferred-width: 1px; label: "ITBIS"; value: Fx.s-itbis; sub: Fx.s-itbis-sub; }
+                    SumCard { horizontal-stretch: 1.1; preferred-width: 1px; label: T.t("inv_credit_notes"); value: Fx.s-cn; sub: Fx.s-cn-sub; } }
+                if Fx.rows.length == 0: Card { Para { text: T.t("inv_empty"); color: C.muted; } }
+                for r in Fx.rows: InvRowView { r: r; clicked => { Fx.open(r.id); } }
+                if Fx.has-more: HorizontalLayout { alignment: center; Outline { text: T.t("rp_more"); clicked => { Fx.more(); } } }
+            }
+        }
+    }
+    if Fx.custom-open: Dialog {
+        title: T.t("inv_p_custom"); ok-text: T.t("rp_apply"); w: 520px;
+        ok => { Fx.custom-apply(); }
+        cancel => { Fx.custom-open = false; }
+        HorizontalLayout { spacing: 12px;
+            Field { horizontal-stretch: 1; label: T.lang == "es" ? "Desde (AAAA-MM-DD)" : "From (YYYY-MM-DD)"; text <=> Fx.custom-from; }
+            Field { horizontal-stretch: 1; label: T.lang == "es" ? "Hasta (AAAA-MM-DD)" : "To (YYYY-MM-DD)"; text <=> Fx.custom-to; } }
+        if Fx.custom-error != "": Para { text: Fx.custom-error; color: C.danger; }
+    }
+}
+
+export global Fd {
+    in property <string> title;
+    in property <string> type-label;
+    in property <string> pill;
+    in property <int> tone;
+    in property <string> meta;
+    in property <[L2]> lines;
+    in property <[L2]> taxes;
+    in property <[L2]> history;
+    in property <bool> can-correct;
+    in property <string> hold;
+    in property <string> hold-note;
+    in property <bool> can-refund;
+    in property <string> msg;
+    in property <string> last-error;
+    in-out property <bool> ask-void;
+    in property <string> void-body;
+    in-out property <bool> ask-refund;
+    in property <string> refund-body;
+    callback back();
+    callback reprint();
+    callback edit();
+    callback do-void();
+    callback do-refund();
+}
+
+export component FacturaScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: Fd.title; back => { Fd.back(); } }
+        HorizontalLayout {
+            padding: 16px; spacing: 16px; vertical-stretch: 1;
+            Flickable { horizontal-stretch: 1.4; preferred-width: 1px;
+                VerticalLayout { alignment: start;
+                    Card {
+                        HorizontalLayout { Text { text: Fd.type-label; font-size: 20px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; } Pill { text: Fd.pill; fill: Tone.c(Fd.tone); } }
+                        Para { text: Fd.meta; color: C.muted; }
+                        Section { text: T.t("inv_lines"); }
+                        for l in Fd.lines: Line2 { d: l; }
+                        Section { text: T.t("inv_taxes"); }
+                        for l in Fd.taxes: Line2 { d: l; }
+                    }
+                }
+            }
+            Flickable { horizontal-stretch: 1; preferred-width: 1px;
+                VerticalLayout { alignment: start; spacing: 10px;
+                    Bubble { text: T.t("inv_reprint"); icon: Icons.print; has-icon: true; clicked => { Fd.reprint(); } }
+                    if Fd.can-correct: Card {
+                        if Fd.hold != "": Text { text: "⏳ " + Fd.hold; font-size: 15px; color: C.warn; font-weight: 700; }
+                        Para { text: Fd.hold-note; color: C.muted; }
+                        Bubble { text: T.t("hold_edit"); icon: Icons.edit; has-icon: true; fill: C.accent; text-color: C.ink; clicked => { Fd.edit(); } }
+                        Bubble { text: T.t("hold_delete"); icon: Icons.delete-outline; has-icon: true; fill: C.danger; clicked => { Fd.ask-void = true; } }
+                    }
+                    if Fd.can-refund: Outline { text: T.t("refund"); icon: Icons.undo; has-icon: true; fg: C.danger; clicked => { Fd.ask-refund = true; } }
+                    Para { text: T.t("inv_no_qr"); color: C.muted; }
+                    if Fd.msg != "": Para { text: Fd.msg; }
+                    if Fd.last-error != "": Para { text: T.t("inv_last_error") + ": " + Fd.last-error; color: C.danger; }
+                    Card {
+                        Section { text: T.t("inv_history"); }
+                        for l in Fd.history: Line2 { d: l; }
+                    }
+                }
+            }
+        }
+    }
+    if Fd.ask-void: Dialog { title: T.t("hold_delete_q"); body: Fd.void-body; ok-text: T.t("hold_delete"); ok-fill: C.danger;
+        ok => { Fd.ask-void = false; Fd.do-void(); } cancel => { Fd.ask-void = false; } }
+    if Fd.ask-refund: Dialog { title: T.t("refund_confirm"); body: Fd.refund-body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
+        ok => { Fd.ask-refund = false; Fd.do-refund(); } cancel => { Fd.ask-refund = false; } }
+}
+
+export struct SaleV { id: string, title: string, sub: string, can-refund: bool, refund: bool }
+
+export global Sh {
+    in property <[SaleV]> rows;
+    in-out property <bool> ask;
+    in property <string> body;
+    callback back();
+    callback view(string);
+    callback detail(string);
+    callback refund(string);
+    callback do-refund();
+}
+
+export component SalesScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("sales_history"); back => { Sh.back(); } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 16px; spacing: 8px;
+                if Sh.rows.length == 0: Card { Para { text: T.t("inv_empty"); color: C.muted; } }
+                for r in Sh.rows: Rectangle {
+                    height: 84px; border-radius: 18px; background: C.paper;
+                    HorizontalLayout { padding-left: 16px; padding-right: 12px; spacing: 8px;
+                        VerticalLayout { horizontal-stretch: 1; alignment: center;
+                            Text { text: r.title; font-size: 19px; font-weight: 700; color: r.refund ? C.danger : C.ink; }
+                            Text { text: r.sub; font-size: 15px; color: C.muted; overflow: elide; } }
+                        Outline { y: (parent.height - self.height) / 2; text: T.t("view"); clicked => { Sh.view(r.id); } }
+                        Outline { y: (parent.height - self.height) / 2; text: T.t("invoices"); clicked => { Sh.detail(r.id); } }
+                        if r.can-refund: Outline { y: (parent.height - self.height) / 2; text: T.t("refund"); fg: C.danger; clicked => { Sh.refund(r.id); } }
+                    }
+                }
+            }
+        }
+    }
+    if Sh.ask: Dialog { title: T.t("refund_confirm"); body: Sh.body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
+        ok => { Sh.ask = false; Sh.do-refund(); } cancel => { Sh.ask = false; } }
+}

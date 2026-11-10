@@ -52,9 +52,15 @@ Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) ju
 - importar catálogo .zip
 - Acerca de
 
+**Fase 2 (lista, 0.2.0):**
+- Facturas: lista con filtros (período, estado, tipo, búsqueda), detalle, Editar/Borrar dentro del tiempo para corregir (30 min), PDF y Excel
+- Devoluciones (desde Ventas o desde la factura), con la propina devuelta
+- Cuadre de caja: abrir, ventas del día, propina del día, devoluciones, cerrar, imprimir y copiar
+- Reportes por período con gráficas, PDF y Excel
+- Editar productos y tipos (carpetas), con foto desde la computadora
+- Ajustes (idioma, propina legal, textos del recibo, tiempo para corregir) e Impuestos (explicación y cambio de tasa)
+- Impresión: impresora del sistema, ESC/POS por USB (RAW) y por red (puerto 9100), 58/80 mm
+
 **Próximas fases:**
-- impresión (impresoras del sistema + ESC/POS por USB/red)
-- Facturas, devoluciones, Cuadre de caja, Reportes con PDF/Excel
-- editar productos, Ajustes, asistente DGII
-- e-CF completo: XMLDSig, XSD, semilla/token, RFCE y envío por el relay, con el certificado guardado en el llavero del sistema
-- buscar actualizaciones
+- asistente DGII y e-CF completo: XMLDSig, XSD, semilla/token, RFCE y envío por el relay, con el certificado guardado en el llavero del sistema
+- dibujitos para productos, logo en el recibo impreso, cámara, ver QR de la factura

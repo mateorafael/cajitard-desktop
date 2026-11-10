@@ -35,9 +35,8 @@ fn main() -> anyhow::Result<()> {
         a.toast = match a.import_zip(std::path::Path::new(p)) { Ok(r) => format!("{} / {}", r.added + r.updated, r.folders_total), Err(e) => e.to_string() };
     }
     let ui = AppWindow::new()?;
-    let pick: Rc<dyn Fn() -> Option<PathBuf>> = Rc::new(pick_zip);
-    let copy: Rc<dyn Fn(&str)> = Rc::new(copy_text);
-    app::wire(&ui, state.clone(), pick, copy);
+    let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file) };
+    app::wire(&ui, state.clone(), plat);
     state.borrow_mut().sync(&ui);
     app::check_updates(&state, &ui.as_weak(), false); // silent check at launch
     ui.run()?;
@@ -50,6 +49,24 @@ fn pick_zip() -> Option<PathBuf> {
 }
 #[cfg(not(feature = "desktop"))]
 fn pick_zip() -> Option<PathBuf> { None }
+
+#[cfg(feature = "desktop")]
+fn pick_image() -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title("CajitaRD — foto").add_filter("Fotos", &["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG"]).pick_file()
+}
+#[cfg(not(feature = "desktop"))]
+fn pick_image() -> Option<PathBuf> { None }
+
+#[cfg(feature = "desktop")]
+fn save_file(name: &str) -> Option<PathBuf> {
+    let ext = name.rsplit('.').next().unwrap_or("").to_string();
+    let docs = directories::UserDirs::new().and_then(|u| u.document_dir().map(|d| d.to_path_buf()));
+    let mut d = rfd::FileDialog::new().set_title("CajitaRD — guardar").set_file_name(name).add_filter(ext.to_uppercase(), &[ext.as_str()]);
+    if let Some(p) = docs { d = d.set_directory(p); }
+    d.save_file()
+}
+#[cfg(not(feature = "desktop"))]
+fn save_file(name: &str) -> Option<PathBuf> { Some(std::env::temp_dir().join(name)) }
 
 #[cfg(feature = "desktop")]
 fn copy_text(t: &str) { if let Ok(mut c) = arboard::Clipboard::new() { let _ = c.set_text(t.to_string()); } }

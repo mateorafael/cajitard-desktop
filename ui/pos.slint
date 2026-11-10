@@ -43,6 +43,12 @@ export global Pos {
     callback toggle-lang();
     callback configure();
     callback import-products();
+    in property <string> replacing;
+    in-out property <bool> chooser;
+    callback cancel-edit();
+    callback new-item();
+    callback new-folder();
+    callback edit-folder();
 }
 
 component TopBar inherits Rectangle {
@@ -207,6 +213,7 @@ component ItemGrid inherits Rectangle {
                 }
                 Ico { source: Art.icon(Pos.folder-art); tint: C.primary; width: 34px; height: 34px; y: (parent.height - self.height) / 2; }
                 Text { text: Pos.folder-name; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+                Outline { y: (parent.height - self.height) / 2; text: T.t("edit"); icon: Icons.edit; has-icon: true; clicked => { Pos.edit-folder(); } }
             }
         }
         for t[i] in Pos.tiles: Rectangle {
@@ -346,11 +353,31 @@ component CartPanel inherits Rectangle {
     }
 }
 
+component ChoiceCard inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> sub;
+    in property <color> tint;
+    callback clicked();
+    min-height: 104px; border-radius: 24px; background: tint.transparentize(ta.has-hover ? 86% : 92%); border-width: 2px; border-color: tint.transparentize(50%);
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    HorizontalLayout { padding: 18px; spacing: 16px;
+        Rectangle { width: 68px; height: 68px; border-radius: 20px; background: root.tint; y: (parent.height - self.height) / 2;
+            Ico { source: root.icon; tint: white; width: 38px; height: 38px; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 1;
+            Text { text: root.title; font-size: 22px; font-weight: 700; color: C.ink; }
+            Text { text: root.sub; font-size: 16px; color: C.muted; wrap: word-wrap; } } }
+}
+
 export component PosScreen inherits Rectangle {
     background: C.bg;
     property <bool> wide: self.width > 760px;
     VerticalLayout {
         TopBar { }
+        if Pos.replacing != "": Rectangle { background: C.accent; height: 76px;
+            HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 10px;
+                Text { text: Pos.replacing; font-size: 17px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                Outline { y: (parent.height - self.height) / 2; text: T.t("hold_edit_cancel"); fg: C.ink; clicked => { Pos.cancel-edit(); } } } }
         HorizontalLayout {
             vertical-stretch: 1;
             VerticalLayout {
@@ -370,4 +397,15 @@ export component PosScreen inherits Rectangle {
             CartPanel { width: root.width > 1000px ? 400px : 360px; }
         }
     }
+    if Pos.chooser: Rectangle { background: #00000066;
+        TouchArea { clicked => { Pos.chooser = false; } }
+        Rectangle { width: min(560px, root.width - 48px); height: cc.preferred-height; background: C.paper; border-radius: 28px;
+            drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+            TouchArea { }
+            cc := VerticalLayout { padding: 24px; spacing: 12px;
+                Text { text: T.t("what_add"); font-size: 26px; font-weight: 800; color: C.ink; }
+                ChoiceCard { icon: Icons.add-a-photo; title: T.t("add_product"); sub: T.t("add_product_sub"); tint: C.primary; clicked => { Pos.chooser = false; Pos.new-item(); } }
+                ChoiceCard { icon: Icons.create-new-folder; title: T.t("add_folder"); sub: T.t("add_folder_sub"); tint: #C2570C; clicked => { Pos.chooser = false; Pos.new-folder(); } }
+                HorizontalLayout { alignment: end; Outline { text: T.t("cancel"); fg: C.muted; clicked => { Pos.chooser = false; } } } } } }
 }
+

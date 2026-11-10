@@ -1,6 +1,6 @@
 [package]
 name = "cajitard"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "CajitaRD para Windows y Mac: punto de venta con facturación electrónica DGII"
 license = "LicenseRef-Proprietary"
@@ -36,6 +36,9 @@ slint-build = "=1.18.1"
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Printing", "Win32_Graphics_Gdi", "Win32_Security"] }
 
 [dev-dependencies]
 chrono-tz = "0.10"

@@ -1,0 +1,422 @@
+// Productos (catálogo, editar producto, carpeta), Ajustes, Impuestos, Impresora — AdminScreens.kt / PosFolders.kt.
+import { C, T, Icons, Art } from "theme.slint";
+import { Pic, Picture, Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { Chip, L2, Tone, SmallChip, Section, Line2, CardTitle, Dialog, Switch } from "kit.slint";
+
+export struct CatV { id: string, pic: Pic, name: string, sub: string }
+export struct FolderV { id: string, name: string, art: string, sub: string }
+
+export global Cat {
+    in property <[CatV]> rows;
+    in property <[FolderV]> folders;
+    in-out property <bool> ask-remove;
+    in property <string> remove-title;
+    callback back();
+    callback add();
+    callback add-folder();
+    callback edit(string);
+    callback edit-folder(string);
+    callback remove(string);
+    callback do-remove();
+}
+
+export global Ei {
+    in property <string> title;
+    in property <bool> is-new;
+    in property <Pic> pic;
+    in property <bool> has-photo;
+    in-out property <string> name;
+    in-out property <string> price;
+    in property <string> price-err;
+    in-out property <string> desc;
+    in property <[Chip]> folders;
+    in property <int> tax;          // 0 = 18, 1 = 16, 2 = exento
+    in-out property <bool> more;
+    in property <int> kind;         // 0 product, 1 service, 2 bulk
+    in property <int> unit;         // 0 LB, 1 KG, 2 L, 3 GAL
+    in property <bool> includes;
+    in-out property <string> cost;
+    in property <bool> track;
+    in-out property <string> name-en;
+    in property <bool> can-save;
+    in-out property <bool> ask-remove;
+    in property <string> msg;
+    callback back();
+    callback pick-photo();
+    callback clear-photo();
+    callback folder(int);
+    callback set-tax(int);
+    callback set-kind(int);
+    callback set-unit(int);
+    callback toggle-includes();
+    callback toggle-track();
+    callback changed();
+    callback save();
+    callback do-remove();
+}
+
+export global Ef {
+    in property <string> title;
+    in property <bool> is-new;
+    in-out property <string> name;
+    in property <[string]> arts;
+    in property <int> art;
+    in-out property <bool> ask-delete;
+    in property <string> delete-title;
+    callback back();
+    callback set-art(int);
+    callback save();
+    callback do-delete();
+}
+
+export global St {
+    in property <bool> es;
+    in property <bool> tip-on;
+    in-out property <string> display;
+    in-out property <string> footer;
+    in property <[Chip]> holds;
+    callback back();
+    callback lang(string);
+    callback tip-toggle();
+    callback save-texts();
+    callback hold(int);
+}
+
+export global Tx {
+    in-out property <bool> advanced;
+    in property <[string]> history;
+    in property <int> tc;           // 0 = 18%, 1 = 16%
+    in-out property <string> rate;
+    in-out property <string> from;
+    in property <bool> can-save;
+    callback back();
+    callback set-tc(int);
+    callback changed();
+    callback save();
+}
+
+export global Pr {
+    in property <int> paper;        // 58 | 80
+    in property <int> mode;         // 0 system, 1 raw usb, 2 network
+    in property <[Chip]> printers;
+    in-out property <string> host;
+    in property <bool> can-test;
+    in property <string> msg;
+    callback back();
+    callback set-paper(int);
+    callback set-mode(int);
+    callback pick(int);
+    callback refresh();
+    callback host-edited(string);
+    callback test();
+}
+
+component Seg inherits Bubble {
+    in property <bool> on;
+    horizontal-stretch: 1; preferred-width: 1px; min-h: 64px; font-size: 18px;
+    fill: on ? C.primary : C.chip; text-color: on ? white : C.ink;
+}
+
+export component TipCard inherits Card {
+    pad: 20px;
+    HorizontalLayout { spacing: 14px;
+        Rectangle { width: 56px; height: 56px; border-radius: 18px; background: #FFF4E0; y: (parent.height - self.height) / 2;
+            Ico { source: Icons.volunteer-activism; tint: #9A5B00; width: 32px; height: 32px; } }
+        VerticalLayout { horizontal-stretch: 1; alignment: center;
+            Text { text: T.t("tip_title"); font-size: 22px; font-weight: 800; color: C.ink; }
+            Text { text: T.t(St.tip-on ? "tip_on_state" : "tip_off_state"); font-size: 17px; font-weight: 600; color: St.tip-on ? C.ok : C.muted; } }
+        Switch { on: St.tip-on; y: (parent.height - self.height) / 2; toggled => { St.tip-toggle(); } } }
+    Para { text: T.t("tip_body"); }
+    Para { text: T.t("tip_example"); color: C.muted; }
+}
+
+// ---------- Catálogo ----------
+export component CatalogScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("catalog"); back => { Cat.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            Outline { y: (parent.height - self.height) / 2; text: T.t("new_folder"); icon: Icons.create-new-folder; has-icon: true; clicked => { Cat.add-folder(); } }
+            Bubble { y: (parent.height - self.height) / 2; min-h: 60px; text: T.t("new_item"); icon: Icons.add; has-icon: true; clicked => { Cat.add(); } } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 16px; spacing: 10px;
+                if Cat.folders.length > 0: Section { text: T.t("folders"); }
+                if Cat.folders.length > 0: Flickable { height: 72px;
+                  HorizontalLayout { spacing: 10px; alignment: start;
+                    for f in Cat.folders: Rectangle { height: 72px; width: fl.preferred-width + 100px; border-radius: 20px; background: ft.has-hover ? C.primary-soft : C.paper; border-width: 1px; border-color: C.line;
+                        ft := TouchArea { clicked => { Cat.edit-folder(f.id); } mouse-cursor: pointer; }
+                        HorizontalLayout { padding-left: 14px; spacing: 10px; alignment: start;
+                            Ico { source: Art.icon(f.art); tint: C.primary; width: 30px; height: 30px; y: (parent.height - self.height) / 2; }
+                            fl := VerticalLayout { alignment: center;
+                                Text { text: f.name; font-size: 17px; font-weight: 600; color: C.ink; }
+                                Text { text: f.sub; font-size: 14px; color: C.muted; } }
+                            Ico { source: Icons.edit; tint: C.muted; width: 20px; height: 20px; y: (parent.height - self.height) / 2; } } } } }
+                Section { text: T.t("products"); }
+                if Cat.rows.length == 0: Para { text: T.t("catalog_empty"); color: C.muted; }
+                for r in Cat.rows: Rectangle { border-radius: 20px; background: C.paper; border-width: 1px; border-color: C.line; min-height: 88px;
+                    HorizontalLayout { padding: 10px; padding-left: 12px; spacing: 14px;
+                        Picture { width: 64px; height: 64px; pic: r.pic; radius: 16px; y: (parent.height - self.height) / 2; }
+                        VerticalLayout { horizontal-stretch: 1; alignment: center;
+                            Text { text: r.name; font-size: 20px; font-weight: 600; color: C.ink; overflow: elide; }
+                            Text { text: r.sub; font-size: 16px; color: C.muted; overflow: elide; } }
+                        Outline { y: (parent.height - self.height) / 2; text: T.t("edit"); icon: Icons.edit; has-icon: true; clicked => { Cat.edit(r.id); } }
+                        Outline { y: (parent.height - self.height) / 2; text: T.t("remove"); fg: C.danger; clicked => { Cat.remove(r.id); } } } }
+            }
+        }
+    }
+    if Cat.ask-remove: Dialog { title: Cat.remove-title; body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
+        ok => { Cat.do-remove(); } cancel => { Cat.ask-remove = false; } }
+}
+
+// ---------- Editar producto ----------
+component TaxOpt inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> on;
+    callback clicked();
+    min-height: 80px; border-radius: 20px; background: on ? C.primary-soft : C.paper; border-width: 2px; border-color: on ? C.primary : C.line;
+    TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 12px;
+        Ico { source: on ? Icons.radio-button-checked : Icons.radio-button-unchecked; tint: on ? C.primary : C.muted; width: 30px; height: 30px; y: (parent.height - self.height) / 2; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1;
+            Text { text: root.title; font-size: 20px; font-weight: 700; color: C.ink; }
+            Text { text: root.sub; font-size: 16px; color: C.muted; wrap: word-wrap; } } }
+}
+
+component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback toggled();
+    min-height: 64px;
+    TouchArea { clicked => { root.toggled(); } mouse-cursor: pointer; }
+    HorizontalLayout { spacing: 12px;
+        Text { text: root.text; font-size: 18px; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+        Switch { on: root.on; y: (parent.height - self.height) / 2; toggled => { root.toggled(); } } }
+}
+
+export component EditItemScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: Ei.title; back => { Ei.back(); } }
+        Flickable { vertical-stretch: 1;
+            HorizontalLayout { padding: 20px; spacing: 20px; alignment: start;
+                VerticalLayout { width: 320px; spacing: 10px; alignment: start;
+                    Rectangle { width: 300px; height: 300px; border-radius: 28px; clip: true;
+                        Picture { pic: Ei.pic; radius: 28px; letter-size: 120px; } }
+                    Outline { width: 300px; text: T.t("pick_photo"); icon: Icons.photo-library; has-icon: true; clicked => { Ei.pick-photo(); } }
+                    if Ei.has-photo: Outline { width: 300px; text: T.t("remove_photo"); fg: C.danger; clicked => { Ei.clear-photo(); } }
+                }
+                VerticalLayout { horizontal-stretch: 1; spacing: 12px; alignment: start; max-width: 720px;
+                    Field { label: T.t("name"); text <=> Ei.name; edited => { Ei.changed(); } }
+                    Field { label: T.t("price"); text <=> Ei.price; numeric: true; error: Ei.price-err; edited => { Ei.changed(); } }
+                    Field { label: T.t("description_optional"); text <=> Ei.desc; }
+                    Section { text: T.t("folder_q"); }
+                    Flickable { height: 60px; interactive: true;
+                        HorizontalLayout { spacing: 8px; alignment: start;
+                            for f[i] in Ei.folders: SmallChip { text: f.label; on: f.on; clicked => { Ei.folder(i); } } } }
+                    Section { text: T.t("tax_q"); }
+                    TaxOpt { title: T.t("tax18_chip"); sub: T.t("tax18_chip_sub"); on: Ei.tax == 0; clicked => { Ei.set-tax(0); } }
+                    TaxOpt { title: T.t("tax16_chip"); sub: T.t("tax16_chip_sub"); on: Ei.tax == 1; clicked => { Ei.set-tax(1); } }
+                    TaxOpt { title: T.t("tax0_chip"); sub: T.t("tax0_chip_sub"); on: Ei.tax == 2; clicked => { Ei.set-tax(2); } }
+                    Rectangle { height: 56px;
+                        TouchArea { clicked => { Ei.more = !Ei.more; } mouse-cursor: pointer; }
+                        HorizontalLayout { spacing: 6px; alignment: start;
+                            Ico { source: Ei.more ? Icons.expand-less : Icons.expand-more; tint: C.muted; y: (parent.height - self.height) / 2; }
+                            Text { text: T.t("more_options"); font-size: 18px; color: C.muted; vertical-alignment: center; } } }
+                    if Ei.more: VerticalLayout { spacing: 12px;
+                        HorizontalLayout { spacing: 8px;
+                            Seg { text: T.t("kind_PRODUCT"); on: Ei.kind == 0; clicked => { Ei.set-kind(0); } }
+                            Seg { text: T.t("kind_SERVICE"); on: Ei.kind == 1; clicked => { Ei.set-kind(1); } }
+                            Seg { text: T.t("kind_BULK"); on: Ei.kind == 2; clicked => { Ei.set-kind(2); } } }
+                        if Ei.kind == 2: HorizontalLayout { spacing: 8px;
+                            for u[i] in ["LB", "KG", "L", "GAL"]: Seg { text: u; on: Ei.unit == i; clicked => { Ei.set-unit(i); } } }
+                        CheckRow { text: T.t("price_includes_itbis"); on: Ei.includes; toggled => { Ei.toggle-includes(); } }
+                        Field { label: T.t("cost_optional"); text <=> Ei.cost; numeric: true; }
+                        CheckRow { text: T.t("track_stock"); on: Ei.track; toggled => { Ei.toggle-track(); } }
+                        Field { label: T.t("name_en"); text <=> Ei.name-en; } }
+                    if Ei.msg != "": Para { text: Ei.msg; color: C.danger; }
+                    HorizontalLayout { spacing: 10px;
+                        Bubble { horizontal-stretch: 1; text: T.t("save"); fill: C.ok; enabled: Ei.can-save; clicked => { Ei.save(); } }
+                        if !Ei.is-new: Outline { y: (parent.height - self.height) / 2; text: T.t("remove"); fg: C.danger; clicked => { Ei.ask-remove = true; } } }
+                }
+            }
+        }
+    }
+    if Ei.ask-remove: Dialog { title: T.t("delete_item_q"); body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
+        ok => { Ei.do-remove(); } cancel => { Ei.ask-remove = false; } }
+}
+
+// ---------- Carpeta ----------
+export component EditFolderScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: Ef.title; back => { Ef.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            if !Ef.is-new: Outline { y: (parent.height - self.height) / 2; text: T.t("delete_folder"); icon: Icons.delete-outline; has-icon: true; fg: C.danger; clicked => { Ef.ask-delete = true; } } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 24px; spacing: 14px; alignment: start; max-width: 900px;
+                Para { text: T.t("folder_explain"); color: C.muted; font-size: 18px; }
+                Field { label: T.t("folder_name"); help: T.t("folder_name_help"); text <=> Ef.name; }
+                Section { text: T.t("folder_icon"); }
+                Rectangle { height: 3 * 106px; width: 6 * 106px;
+                    for a[i] in Ef.arts: Rectangle {
+                        x: mod(i, 6) * 106px; y: floor(i / 6) * 106px;
+                        width: 96px; height: 96px; border-radius: 24px;
+                        background: Ef.art == i ? C.primary : at.has-hover ? C.line : C.chip;
+                        Ico { source: Art.icon(a); tint: Ef.art == i ? white : C.ink; width: 44px; height: 44px; }
+                        at := TouchArea { clicked => { Ef.set-art(i); } mouse-cursor: pointer; } } }
+                Bubble { text: T.t(Ef.is-new ? "create_folder" : "save"); fill: C.ok; enabled: Ef.name != ""; clicked => { Ef.save(); } }
+            }
+        }
+    }
+    if Ef.ask-delete: Dialog { title: Ef.delete-title; body: T.t("delete_folder_explain"); ok-text: T.t("delete_folder"); ok-fill: C.danger;
+        ok => { Ef.do-delete(); } cancel => { Ef.ask-delete = false; } }
+}
+
+// ---------- Ajustes ----------
+export component SettingsScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("settings"); back => { St.back(); } }
+        Flickable { vertical-stretch: 1;
+            HorizontalLayout { padding: 20px; spacing: 20px;
+                VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; spacing: 12px; alignment: start;
+                    Section { text: T.t("language"); }
+                    HorizontalLayout { spacing: 8px;
+                        Seg { text: "Español (RD)"; on: St.es; clicked => { St.lang("es"); } }
+                        Seg { text: "English"; on: !St.es; clicked => { St.lang("en"); } } }
+                    TipCard { }
+                    Section { text: T.t("hold_title"); }
+                    Para { text: T.t("hold_help"); color: C.muted; }
+                    HorizontalLayout { spacing: 8px;
+                        for h[i] in St.holds: Seg { text: h.label; on: h.on; clicked => { St.hold(i); } } }
+                }
+                VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; spacing: 12px; alignment: start;
+                    Section { text: T.t("receipt"); }
+                    Field { label: T.t("display_name"); help: T.t("display_name_help"); text <=> St.display; }
+                    Field { label: T.t("receipt_footer"); text <=> St.footer; }
+                    Bubble { text: T.t("save"); fill: C.ok; clicked => { St.save-texts(); } }
+                    Section { text: T.t("dgii_wizard"); }
+                    Para { text: T.t("settings_dgii_note_desktop"); color: C.muted; }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Impuestos ----------
+component RateCard inherits Rectangle {
+    in property <string> pct;
+    in property <string> title;
+    in property <string> body;
+    in property <color> tint;
+    horizontal-stretch: 1; preferred-width: 1px;
+    background: C.paper; border-radius: C.card; border-width: 2px; border-color: tint.transparentize(65%);
+    min-height: col.preferred-height;
+    col := VerticalLayout { padding: 16px; spacing: 6px; alignment: start;
+        HorizontalLayout { alignment: start;
+            Rectangle { height: 44px; width: pt.preferred-width + 28px; border-radius: 16px; background: root.tint;
+                pt := Text { text: root.pct; font-size: 26px; font-weight: 800; color: white; } } }
+        Text { text: root.title; font-size: 20px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+        Text { text: root.body; font-size: 17px; color: C.muted; wrap: word-wrap; } }
+}
+
+component SplitBox inherits Rectangle {
+    in property <string> amount;
+    in property <string> label;
+    in property <color> tint;
+    border-radius: 16px; background: tint.transparentize(88%); width: c.preferred-width + 28px; height: c.preferred-height + 20px;
+    c := VerticalLayout { alignment: center;
+        Text { text: root.amount; font-size: 24px; font-weight: 800; color: root.tint; horizontal-alignment: center; }
+        Text { text: root.label; font-size: 14px; color: C.ink; horizontal-alignment: center; } }
+}
+
+export component PriceSplit inherits HorizontalLayout {
+    spacing: 8px; alignment: start; padding-top: 10px; padding-bottom: 10px;
+    Rectangle { border-radius: 12px; background: C.accent; width: pc.preferred-width + 36px; height: pc.preferred-height + 24px;
+        pc := VerticalLayout { alignment: center;
+            Ico { source: Icons.sell; tint: C.ink; width: 26px; height: 26px; x: (parent.width - self.width) / 2; }
+            Text { text: "RD$118"; font-size: 26px; font-weight: 800; color: C.ink; horizontal-alignment: center; }
+            Text { text: T.t("split_price"); font-size: 14px; color: C.ink; horizontal-alignment: center; } } }
+    Text { text: "="; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+    SplitBox { amount: "RD$100"; label: T.t("split_yours"); tint: C.primary; y: (parent.height - self.height) / 2; }
+    Text { text: "+"; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+    SplitBox { amount: "RD$18"; label: T.t("split_dgii"); tint: #C2570C; y: (parent.height - self.height) / 2; }
+}
+
+export component TaxesScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("taxes"); back => { Tx.back(); } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 16px; spacing: 14px;
+                HorizontalLayout { spacing: 16px;
+                    Card { horizontal-stretch: 1; preferred-width: 1px; pad: 20px;
+                        Text { text: T.t("tax_default_title"); font-size: 24px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                        HorizontalLayout { spacing: 8px; alignment: start;
+                            Ico { source: Icons.check-circle; tint: C.ok; width: 32px; height: 32px; }
+                            Text { text: T.t("tax_default_value"); font-size: 21px; font-weight: 700; color: C.ok; vertical-alignment: center; } }
+                        Para { text: T.t("tax_default_body"); } }
+                    Card { horizontal-stretch: 1.2; preferred-width: 1px; pad: 20px;
+                        Text { text: T.t("what_is_this"); font-size: 22px; font-weight: 800; color: C.ink; }
+                        PriceSplit { }
+                        Para { text: T.t("tax_explain_body"); } } }
+                TipCard { }
+                Text { text: T.t("tax_kinds"); font-size: 22px; font-weight: 800; color: C.ink; }
+                HorizontalLayout { spacing: 12px;
+                    RateCard { pct: "18%"; title: T.t("tax18_title"); body: T.t("tax18_body"); tint: C.primary; }
+                    RateCard { pct: "16%"; title: T.t("tax16_title"); body: T.t("tax16_body"); tint: #C2570C; }
+                    RateCard { pct: "0%"; title: T.t("tax0_title"); body: T.t("tax0_body"); tint: C.muted; } }
+                Para { text: T.t("tax_where_change"); color: C.muted; }
+                Rectangle { height: 64px;
+                    TouchArea { clicked => { Tx.advanced = !Tx.advanced; } mouse-cursor: pointer; }
+                    HorizontalLayout { spacing: 6px; alignment: start;
+                        Ico { source: Tx.advanced ? Icons.expand-less : Icons.expand-more; tint: C.muted; y: (parent.height - self.height) / 2; }
+                        Text { text: T.t("tax_advanced"); font-size: 18px; color: C.muted; vertical-alignment: center; } } }
+                if Tx.advanced: Card { pad: 20px;
+                    Para { text: T.t("taxes_help"); }
+                    for h in Tx.history: Para { text: h; }
+                    Section { text: T.t("change_rate"); }
+                    HorizontalLayout { spacing: 6px;
+                        Seg { text: T.t("ITBIS_STANDARD"); on: Tx.tc == 0; clicked => { Tx.set-tc(0); } }
+                        Seg { text: T.t("ITBIS_REDUCED"); on: Tx.tc == 1; clicked => { Tx.set-tc(1); } } }
+                    Field { label: T.t("rate_percent"); text <=> Tx.rate; numeric: true; edited => { Tx.changed(); } }
+                    Field { label: T.t("effective_from"); help: "AAAA-MM-DD"; text <=> Tx.from; edited => { Tx.changed(); } }
+                    Bubble { text: T.t("save"); fill: C.ok; enabled: Tx.can-save; clicked => { Tx.save(); } } }
+            }
+        }
+    }
+}
+
+// ---------- Impresora ----------
+export component PrinterScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("printer"); back => { Pr.back(); } }
+        Flickable { vertical-stretch: 1;
+            VerticalLayout { padding: 20px; spacing: 12px; alignment: start; max-width: 900px;
+                Para { text: T.t("printer_help_desktop"); }
+                Section { text: T.t("printer_how"); }
+                HorizontalLayout { spacing: 8px;
+                    Seg { text: T.t("printer_mode_system"); icon: Icons.print; has-icon: true; on: Pr.mode == 0; clicked => { Pr.set-mode(0); } }
+                    Seg { text: T.t("printer_mode_raw"); icon: Icons.usb; has-icon: true; on: Pr.mode == 1; clicked => { Pr.set-mode(1); } }
+                    Seg { text: T.t("printer_mode_net"); icon: Icons.lan; has-icon: true; on: Pr.mode == 2; clicked => { Pr.set-mode(2); } } }
+                Para { text: T.t(Pr.mode == 0 ? "printer_mode_system_help" : Pr.mode == 1 ? "printer_mode_raw_help" : "printer_mode_net_help"); color: C.muted; }
+                if Pr.mode < 2: HorizontalLayout { spacing: 8px;
+                    Section { text: T.t("printers"); horizontal-stretch: 1; vertical-alignment: center; }
+                    Outline { text: T.t("refresh"); icon: Icons.refresh; has-icon: true; clicked => { Pr.refresh(); } } }
+                if Pr.mode < 2 && Pr.printers.length == 0: Para { text: T.t("no_printers"); color: C.muted; }
+                if Pr.mode < 2: VerticalLayout { spacing: 6px;
+                    for p[i] in Pr.printers: Bubble { text: p.label; min-h: 64px; font-size: 18px; fill: p.on ? C.ok : C.chip; text-color: p.on ? white : C.ink;
+                        icon: Icons.print; has-icon: true; clicked => { Pr.pick(i); } } }
+                if Pr.mode == 2: Field { label: T.t("printer_ip"); help: T.t("printer_ip_help"); text <=> Pr.host; edited(v) => { Pr.host-edited(v); } }
+                Section { text: T.t("paper"); }
+                HorizontalLayout { spacing: 8px;
+                    Seg { text: "58 mm"; on: Pr.paper == 58; clicked => { Pr.set-paper(58); } }
+                    Seg { text: "80 mm"; on: Pr.paper == 80; clicked => { Pr.set-paper(80); } } }
+                Bubble { text: "🖨 " + T.t("test_print"); enabled: Pr.can-test; clicked => { Pr.test(); } }
+                if Pr.msg != "": Para { text: Pr.msg; color: C.warn; }
+            }
+        }
+    }
+}

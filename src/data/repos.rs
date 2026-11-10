@@ -302,3 +302,40 @@ mod tests {
         assert_eq!("RFCE", submission_kind(32, 100, 25_000_000)); assert_eq!("ECF", submission_kind(32, 25_000_000, 25_000_000)); assert_eq!("ECF", submission_kind(31, 1, 25_000_000));
     }
 }
+
+// ---------------- Catalog edits + tax rates (CatalogRepo / FiscalRepo) ----------------
+pub fn deactivate_item(c: &Connection, id: &str) -> Result<()> { c.execute("UPDATE items SET is_active=0, updated_at=? WHERE id=?", params![ids::iso(), id])?; Ok(()) }
+/// Deletes a tipo de producto; its products stay and move to the top level.
+pub fn remove_category(c: &mut Connection, id: &str) -> Result<()> {
+    let tx = c.transaction()?; let now = ids::iso();
+    tx.execute("UPDATE items SET category_id=NULL, updated_at=? WHERE category_id=?", params![now, id])?;
+    tx.execute("UPDATE categories SET is_active=0, updated_at=? WHERE id=?", params![now, id])?;
+    tx.commit()?; Ok(())
+}
+pub fn change_rate(c: &mut Connection, tc: TaxClass, bp: i32, from: &str) -> Result<()> {
+    let tx = c.transaction()?;
+    tx.execute("UPDATE fiscal_parameters SET effective_to=? WHERE param_key=? AND effective_to IS NULL AND effective_from<?", params![from, tc.name(), from])?;
+    tx.execute("INSERT INTO fiscal_parameters(id,param_key,int_value,effective_from,created_at) VALUES(?,?,?,?,?)", params![ids::uuid_v7(), tc.name(), bp, from, ids::iso()])?;
+    tx.commit()?; Ok(())
+}
+pub fn rate_history(c: &Connection) -> Result<Vec<super::rows::Row>> { super::rows::query(c, "SELECT * FROM fiscal_parameters ORDER BY param_key, effective_from", []) }
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    #[test] fn remove_folder_keeps_products_and_rate_change_applies_from_date() {
+        let mut c = crate::data::db::open_memory().unwrap();
+        load_demo(&mut c).unwrap();
+        let cat = categories(&c).unwrap()[0].clone();
+        let inside = items(&c).unwrap().into_iter().filter(|i| i.category_id.as_deref() == Some(&cat.id)).count();
+        assert!(inside > 0);
+        remove_category(&mut c, &cat.id).unwrap();
+        assert!(!categories(&c).unwrap().iter().any(|k| k.id == cat.id));
+        assert_eq!(0, items(&c).unwrap().iter().filter(|i| i.category_id.as_deref() == Some(&cat.id)).count());
+        let first = items(&c).unwrap()[0].id.clone(); let n = items(&c).unwrap().len();
+        deactivate_item(&c, &first).unwrap(); assert_eq!(n - 1, items(&c).unwrap().len());
+        assert_eq!(1800, rate_bp(&c, TaxClass::ItbisStandard, "2030-01-01"));
+        change_rate(&mut c, TaxClass::ItbisStandard, 2000, "2030-01-01").unwrap();
+        assert_eq!(1800, rate_bp(&c, TaxClass::ItbisStandard, "2029-12-31")); assert_eq!(2000, rate_bp(&c, TaxClass::ItbisStandard, "2030-01-01"));
+    }
+}

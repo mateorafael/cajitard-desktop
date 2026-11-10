@@ -48,7 +48,7 @@ fn main() -> anyhow::Result<()> {
     let _ = std::fs::remove_dir_all(&tmp);
     let state = Rc::new(RefCell::new(App::with_conn(db::open_memory()?, &tmp)?));
     let ui = AppWindow::new()?;
-    app::wire(&ui, state.clone(), Rc::new(|| None), Rc::new(|_: &str| {}));
+    app::wire(&ui, state.clone(), app::Plat::headless());
     let sync = |s: &Rc<RefCell<App>>| s.borrow_mut().sync(&ui);
     ui.show()?;
 
@@ -95,8 +95,62 @@ fn main() -> anyhow::Result<()> {
     ui.global::<Rcpt>().invoke_new_sale(); pos.invoke_menu(); shot(&window, &out, "07-menu.png");
     ui.global::<Mn>().invoke_open("about".into()); shot(&window, &out, "08-acerca-de.png");
 
-    // 8) English
-    ui.global::<Ab>().invoke_back(); ui.global::<Mn>().invoke_back(); pos.invoke_toggle_lang(); pos.invoke_back_to_all();
+    ui.global::<Ab>().invoke_back(); ui.global::<Mn>().invoke_back();
+    let first_sale = state.borrow().last_sale.clone().unwrap_or_default();
+
+    // a second sale (card) and a third (cash) so reports and the cuadre have something to show
+    pos.invoke_back_to_all();
+    let ids: Vec<String> = state.borrow().items.iter().map(|i| i.id.clone()).collect();
+    for id in ids.iter().skip(3).take(2) { pos.invoke_tap_tile(1, id.clone().into()); }
+    pos.invoke_pay(); ui.global::<Co>().invoke_quick(0); ui.global::<Co>().invoke_finish(); ui.global::<Rcpt>().invoke_new_sale();
+    for id in ids.iter().skip(5).take(1) { pos.invoke_tap_tile(1, id.clone().into()); }
+    pos.invoke_pay(); ui.global::<Co>().invoke_quick(0); ui.global::<Co>().invoke_finish(); ui.global::<Rcpt>().invoke_new_sale();
+    let third = state.borrow().last_sale.clone().unwrap_or_default();
+    let mn = ui.global::<Mn>();
+
+    // 10) Facturas + detail (30-min hold badge, Editar / Anular)
+    pos.invoke_menu(); mn.invoke_open("invoices".into()); shot(&window, &out, "10-facturas.png");
+    ui.global::<Fx>().invoke_open(first_sale.clone().into()); shot(&window, &out, "11-factura-detalle.png");
+    ui.global::<Fd>().invoke_back(); ui.global::<Fx>().invoke_back();
+
+    // 12) Ventas + devolución
+    mn.invoke_open("sales_history".into()); shot(&window, &out, "12-ventas.png");
+    let sh = ui.global::<Sh>();
+    sh.invoke_refund(third.clone().into()); shot(&window, &out, "13-devolucion.png");
+    sh.set_ask(false); sh.invoke_do_refund(); sync(&state); shot(&window, &out, "14-devolucion-hecha.png");
+    sh.invoke_back();
+
+    // 15) Cuadre de caja (opened, with devoluciones and propina del día)
+    mn.invoke_open("cash".into());
+    let cq = ui.global::<Cq>();
+    cq.set_open_amt("1,000".into()); cq.invoke_open_edited("1,000".into()); cq.invoke_do_open();
+    cq.invoke_toggle_refunds(); shot(&window, &out, "15-cuadre.png");
+    cq.invoke_back();
+
+    // 16) Reportes
+    mn.invoke_open("analytics".into()); shot(&window, &out, "16-reportes.png");
+    ui.global::<Rp>().invoke_back();
+
+    // 17) Catálogo, editar producto, carpeta
+    mn.invoke_open("catalog".into()); shot(&window, &out, "17-catalogo.png");
+    let cat = ui.global::<Cat>();
+    if let Some(id) = ids.first() { cat.invoke_edit(id.clone().into()); shot(&window, &out, "18-editar-producto.png"); ui.global::<Ei>().invoke_back(); }
+    let fid = state.borrow().cats.first().map(|c| c.id.clone());
+    if let Some(fid) = fid { cat.invoke_edit_folder(fid.into()); shot(&window, &out, "19-carpeta.png"); ui.global::<Ef>().invoke_back(); }
+    cat.invoke_back();
+
+    // 20) Ajustes, impuestos, impresora
+    mn.invoke_open("settings".into()); shot(&window, &out, "20-ajustes.png"); ui.global::<St>().invoke_back();
+    mn.invoke_open("taxes".into()); shot(&window, &out, "21-impuestos.png"); ui.global::<Tx>().invoke_back();
+    mn.invoke_open("printer".into()); shot(&window, &out, "22-impresora.png"); ui.global::<Pr>().invoke_back();
+
+    // 23) Editar a sale inside the hold → POS with the "replacing" banner
+    mn.invoke_open("invoices".into()); ui.global::<Fx>().invoke_open(first_sale.into());
+    ui.global::<Fd>().invoke_edit(); shot(&window, &out, "23-editar-venta.png");
+    pos.invoke_cancel_edit();
+
+    // 9) English
+    pos.invoke_toggle_lang(); pos.invoke_back_to_all();
     shot(&window, &out, "09-english.png");
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())

@@ -37,6 +37,8 @@ pub fn day_in<Z: TimeZone>(iso: &str, lang: &str, z: &Z) -> String {
     if lang == "en" { format!("{} {} {}", DAYS_EN[wd], MON_EN[m], d.day()) } else { format!("{} {} de {}", DAYS_ES[wd], d.day(), MON_ES[m]) }
 }
 pub fn day(iso: &str, lang: &str) -> String { day_in(iso, lang, &Local) }
+pub fn month_short(m0: usize, lang: &str) -> String { (if lang == "en" { MON_EN } else { MON_ES })[m0 % 12].to_string() }
+pub fn weekday_short(wd: usize, lang: &str) -> String { (if lang == "en" { DAYS_EN } else { DAYS_ES })[wd % 7].to_string() }
 
 pub fn items(r: &Refund) -> String { r.lines.iter().map(|l| format!("{} × {}", l.description, money::format_qty(l.qty_milli))).collect::<Vec<_>>().join(", ") }
 pub fn paid_back(r: &Refund, t: Tr) -> String {
