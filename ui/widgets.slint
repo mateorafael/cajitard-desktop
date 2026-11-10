@@ -127,6 +127,8 @@ export component Field inherits Rectangle {
     in property <string> help;
     in property <string> error;
     in property <bool> numeric: false;
+    in property <bool> password: false;
+    in property <length> font-size: 22px;
     callback edited(string);
     callback accepted();
     min-height: col.preferred-height;
@@ -138,8 +140,8 @@ export component Field inherits Rectangle {
             border-width: inp.has-focus ? 2px : 1px; border-color: root.error != "" ? C.danger : inp.has-focus ? C.primary : #C9CEC6;
             inp := TextInput {
                 x: 16px; width: parent.width - 32px; height: parent.height;
-                text <=> root.text; font-size: 22px; color: C.ink; vertical-alignment: center; single-line: true;
-                input-type: root.numeric ? InputType.decimal : InputType.text;
+                text <=> root.text; font-size: root.font-size; color: C.ink; vertical-alignment: center; single-line: true;
+                input-type: root.password ? InputType.password : root.numeric ? InputType.decimal : InputType.text;
                 edited => { root.edited(self.text); }
                 accepted => { root.accepted(); }
             }

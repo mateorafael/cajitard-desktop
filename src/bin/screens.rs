@@ -149,6 +149,42 @@ fn main() -> anyhow::Result<()> {
     ui.global::<Fd>().invoke_edit(); shot(&window, &out, "23-editar-venta.png");
     pos.invoke_cancel_edit();
 
+    // 30–39) Configurar DGII: the 13-step wizard (direct path: own .p12 certificate), practicing in DEMO
+    let wz = ui.global::<Wz>();
+    mn.invoke_open("dgii_wizard".into()); shot(&window, &out, "30-dgii-hola.png");
+    wz.invoke_next(); wz.set_legal("Mala Noche No! SRL".into()); wz.set_trade("Mala Noche No!".into()); wz.invoke_changed(); shot(&window, &out, "31-dgii-nombre.png");
+    wz.invoke_next(); wz.set_rnc("131000002".into()); wz.invoke_changed(); shot(&window, &out, "32-dgii-rnc.png");
+    wz.invoke_next(); wz.set_addr("Calle El Conde #105, Zona Colonial, Santo Domingo".into()); wz.set_phone("809 555 1234".into()); wz.invoke_changed();
+    wz.invoke_next(); wz.invoke_next(); shot(&window, &out, "33-dgii-firma.png");
+    wz.invoke_next();
+    state.borrow_mut().wz_pick(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tablet.p12")); sync(&state); shot(&window, &out, "34-dgii-archivo.png");
+    wz.invoke_next(); wz.set_pwd("testpass".into()); wz.invoke_changed(); wz.set_help_open(true); shot(&window, &out, "35-dgii-clave-ayuda.png"); wz.set_help_open(false);
+    wz.invoke_try_pwd();
+    for (t, to) in [(32, "5000"), (34, "500")] { wz.invoke_set_type(t); wz.set_from("1".into()); wz.set_to(to.into()); wz.invoke_changed(); wz.invoke_add_range(); }
+    wz.invoke_set_type(31); wz.set_from("1".into()); wz.set_to("200".into()); wz.set_exp("2027-12-31".into()); wz.invoke_changed(); wz.invoke_add_range();
+    shot(&window, &out, "36-dgii-numeros.png");
+    wz.invoke_next(); shot(&window, &out, "37-dgii-ambiente.png");
+    wz.invoke_next(); shot(&window, &out, "38-dgii-recibir.png");
+    wz.invoke_next(); wz.invoke_demo(true); // practice: nothing leaves the computer
+    { let mut a = state.borrow_mut();
+      use cajitard::ecf::transport::FiscalTransport;
+      let r = cajitard::ecf::transport::SimulatedTransport.test_connection();
+      cajitard::data::repos::set_setting(&a.conn, "dgii.tested.TESTECF", Some("1"))?; a.wz.test = Some(r); a.ecf_kick(); }
+    sync(&state); shot(&window, &out, "39-dgii-prueba.png");
+    wz.invoke_next(); shot(&window, &out, "40-dgii-listo.png");
+    wz.invoke_finish();
+
+    // 41–42) a sale after setup: signed right away → receipt with the DGII QR + security code, and the factura detail
+    ui.global::<Mn>().invoke_back(); pos.invoke_back_to_all();
+    let ids: Vec<String> = state.borrow().items.iter().map(|i| i.id.clone()).collect();
+    for id in ids.iter().take(2) { pos.invoke_tap_tile(1, id.clone().into()); }
+    pos.invoke_pay(); ui.global::<Co>().invoke_quick(0); ui.global::<Co>().invoke_finish();
+    shot(&window, &out, "41-recibo-qr.png");
+    let qsale = state.borrow().last_sale.clone().unwrap_or_default();
+    ui.global::<Rcpt>().invoke_new_sale(); pos.invoke_menu(); mn.invoke_open("invoices".into()); ui.global::<Fx>().invoke_open(qsale.into());
+    shot(&window, &out, "42-factura-qr.png");
+    ui.global::<Fd>().invoke_back(); ui.global::<Fx>().invoke_back(); mn.invoke_back();
+
     // 9) English
     pos.invoke_toggle_lang(); pos.invoke_back_to_all();
     shot(&window, &out, "09-english.png");

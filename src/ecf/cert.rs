@@ -60,9 +60,21 @@ impl SecretStore for KeychainStore {
     fn delete(&self, n: &str) { if let Ok(e) = keyring::Entry::new("CajitaRD", n) { let _ = e.delete_credential(); } }
 }
 
+/// Remembers what was read from / written to the keychain so the UI does not hit the OS keychain on every repaint.
+pub struct Cached<S: SecretStore> { inner: S, cache: Mutex<HashMap<String, Option<Vec<u8>>>> }
+impl<S: SecretStore> Cached<S> { pub fn new(inner: S) -> Self { Cached { inner, cache: Mutex::new(HashMap::new()) } } }
+impl<S: SecretStore> SecretStore for Cached<S> {
+    fn get(&self, n: &str) -> Option<Vec<u8>> {
+        if let Some(v) = self.cache.lock().unwrap().get(n) { return v.clone(); }
+        let v = self.inner.get(n); self.cache.lock().unwrap().insert(n.into(), v.clone()); v
+    }
+    fn set(&self, n: &str, v: &[u8]) -> Result<()> { self.inner.set(n, v)?; self.cache.lock().unwrap().insert(n.into(), Some(v.to_vec())); Ok(()) }
+    fn delete(&self, n: &str) { self.inner.delete(n); self.cache.lock().unwrap().insert(n.into(), None); }
+}
+
 /// The platform store: the OS keychain on Windows and Mac; memory elsewhere (the Linux build is only for tests and screenshots).
 pub fn platform_store() -> Arc<dyn SecretStore> {
-    #[cfg(any(windows, target_os = "macos"))] { Arc::new(KeychainStore) }
+    #[cfg(any(windows, target_os = "macos"))] { Arc::new(Cached::new(KeychainStore)) }
     #[cfg(not(any(windows, target_os = "macos")))] { Arc::new(MemStore::default()) }
 }
 
@@ -94,5 +106,6 @@ impl CertStore {
     pub fn remove(&self) { self.store.delete(KEY); self.store.delete(CERT); }
     // small secrets (provider API key) live in the keychain too
     pub fn put_secret(&self, name: &str, v: &str) -> Result<()> { self.store.set(&format!("secret.{name}"), v.as_bytes()) }
+    pub fn delete_secret(&self, name: &str) { self.store.delete(&format!("secret.{name}")) }
     pub fn secret(&self, name: &str) -> Option<String> { self.store.get(&format!("secret.{name}")).and_then(|b| String::from_utf8(b).ok()) }
 }

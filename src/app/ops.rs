@@ -24,9 +24,10 @@ pub struct Plat {
     pub pick_image: Rc<dyn Fn() -> Option<PathBuf>>,
     /// Ask where to save `name`; None = cancelled.
     pub save_file: Rc<dyn Fn(&str) -> Option<PathBuf>>,
+    pub pick_p12: Rc<dyn Fn() -> Option<PathBuf>>,
 }
 impl Plat {
-    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|| None), copy: Rc::new(|_| {}), pick_image: Rc::new(|| None), save_file: Rc::new(|n| Some(std::env::temp_dir().join(n))) } }
+    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|| None), copy: Rc::new(|_| {}), pick_image: Rc::new(|| None), save_file: Rc::new(|n| Some(std::env::temp_dir().join(n))), pick_p12: Rc::new(|| None) } }
 }
 
 #[derive(Clone, Debug)]
@@ -181,13 +182,17 @@ impl App {
         }
     }
     pub fn void_sale(&mut self, id: &str) -> String {
-        match sales::void_in_window(&mut self.conn, id, &ids::uuid_v7()) {
+        let r = sales::void_in_window(&mut self.conn, id, &ids::uuid_v7());
+        self.ecf_kick(); // a Nota de Crédito 34 may need its number
+        match r {
             Ok(r) => self.t(&format!("hold_r_{}", match r { VoidResult::Deleted => "deleted", VoidResult::NumberVoided => "numbervoided", VoidResult::CreditNote => "creditnote", VoidResult::AlreadySent => "alreadysent", VoidResult::Done => "done" })),
             Err(e) => format!("{e}"),
         }
     }
     pub fn refund_sale(&mut self, id: &str) -> String {
-        match sales::refund(&mut self.conn, id, "CASH", &ids::uuid_v7()) { Ok(_) => self.t("refund_done"), Err(e) => format!("{}: {e}", self.t("refund_failed")) }
+        let r = sales::refund(&mut self.conn, id, "CASH", &ids::uuid_v7());
+        self.ecf_kick();
+        match r { Ok(_) => self.t("refund_done"), Err(e) => format!("{}: {e}", self.t("refund_failed")) }
     }
     fn refundable(&self, id: &str, kind: &str) -> bool {
         kind == "SALE" && crate::data::rows::scalar(&self.conn, "SELECT COUNT(*) FROM sales WHERE original_sale_id=?", [id]).unwrap_or(1) == 0
@@ -335,6 +340,7 @@ impl App {
             "invoices" => self.sync_invoices(ui), "invoice" => self.sync_invoice(ui), "sales" => self.sync_sales(ui), "cash" => self.sync_cash(ui),
             "analytics" => self.sync_reports(ui), "catalog" => { self.sync_catalog(ui); Ok(()) } "item" => { self.sync_item(ui); Ok(()) } "folder" => { self.sync_folder(ui); Ok(()) }
             "settings" | "taxes" => self.sync_settings(ui), "printer" => { self.sync_printer(ui); Ok(()) }
+            "dgii" => { self.sync_wizard(ui); Ok(()) }
             _ => Ok(()),
         };
         if let Err(e) = r { ui.set_toast(ss(format!("{e}"))); }
@@ -392,6 +398,9 @@ impl App {
         fd.set_refund_body(ss(i18n::fmt(&self.t("refund_explain"), &[&money::format_rd(s.l("total_minor") + tip)])));
         fd.set_msg(ss(&self.ops.inv_msg));
         fd.set_last_error(ss(s.str("last_error").unwrap_or_default()));
+        let qr = s.str("qr_url").and_then(|u| qr_image(&u, 4));
+        fd.set_has_qr(qr.is_some()); fd.set_qr(qr.unwrap_or_default());
+        fd.set_qr_code(ss(s.str("security_code").unwrap_or_default())); fd.set_qr_signed(ss(s.str("signed_at").unwrap_or_default())); fd.set_qr_url(ss(s.str("qr_url").unwrap_or_default()));
         fd.set_history(model(x.history.iter().map(|(at, ev)| {
             let label = if let Some(rest) = ev.strip_prefix("att_") { let (op, info) = rest.split_once('|').unwrap_or((rest, "")); format!("{} {op}{}", self.t("inv_h_attempt"), if info.trim().is_empty() { String::new() } else { format!(" ({info})") }) }
                 else if let Some(stt) = ev.strip_prefix("state_") { format!("{}: {}", self.t("inv_h_now"), self.t(f::status_key(Some(InvStatus::of(Some(stt).filter(|x| *x != "null")))))) }

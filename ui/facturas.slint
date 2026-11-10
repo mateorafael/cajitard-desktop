@@ -119,6 +119,11 @@ export global Fd {
     in property <bool> can-refund;
     in property <string> msg;
     in property <string> last-error;
+    in property <bool> has-qr;
+    in property <image> qr;
+    in property <string> qr-code;
+    in property <string> qr-signed;
+    in property <string> qr-url;
     in-out property <bool> ask-void;
     in property <string> void-body;
     in-out property <bool> ask-refund;
@@ -148,8 +153,8 @@ export component FacturaScreen inherits Rectangle {
                     }
                 }
             }
-            Flickable { horizontal-stretch: 1; preferred-width: 1px;
-                VerticalLayout { alignment: start; spacing: 10px;
+            fr := Flickable { horizontal-stretch: 1; preferred-width: 1px;
+                VerticalLayout { alignment: start; spacing: 10px; width: fr.width;
                     Bubble { text: T.t("inv_reprint"); icon: Icons.print; has-icon: true; clicked => { Fd.reprint(); } }
                     if Fd.can-correct: Card {
                         if Fd.hold != "": Text { text: "⏳ " + Fd.hold; font-size: 15px; color: C.warn; font-weight: 700; }
@@ -158,7 +163,17 @@ export component FacturaScreen inherits Rectangle {
                         Bubble { text: T.t("hold_delete"); icon: Icons.delete-outline; has-icon: true; fill: C.danger; clicked => { Fd.ask-void = true; } }
                     }
                     if Fd.can-refund: Outline { text: T.t("refund"); icon: Icons.undo; has-icon: true; fg: C.danger; clicked => { Fd.ask-refund = true; } }
-                    Para { text: T.t("inv_no_qr"); color: C.muted; }
+                    if !Fd.has-qr: Para { text: T.t("inv_no_qr"); color: C.muted; }
+                    if Fd.has-qr: Card {
+                        HorizontalLayout { spacing: 16px;
+                            Rectangle { width: 172px; height: 172px; border-radius: 12px; background: white; border-width: 1px; border-color: C.line;
+                                Image { source: Fd.qr; width: 160px; height: 160px; image-rendering: pixelated; } }
+                            VerticalLayout { alignment: center; spacing: 6px; horizontal-stretch: 1;
+                                Text { text: T.t("ecf_security_code"); font-size: 15px; color: C.muted; }
+                                Text { text: Fd.qr-code; font-size: 30px; font-weight: 800; color: C.ink; font-family: "Roboto Mono"; }
+                                Text { text: T.t("ecf_signed_at") + ": " + Fd.qr-signed; font-size: 15px; color: C.muted; wrap: word-wrap; }
+                                Text { text: T.t("ecf_qr_scan"); font-size: 15px; color: C.primary; wrap: word-wrap; } } }
+                        Text { text: Fd.qr-url; font-size: 12px; color: C.muted; wrap: word-wrap; } }
                     if Fd.msg != "": Para { text: Fd.msg; }
                     if Fd.last-error != "": Para { text: T.t("inv_last_error") + ": " + Fd.last-error; color: C.danger; }
                     Card {

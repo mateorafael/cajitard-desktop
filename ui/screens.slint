@@ -4,6 +4,9 @@ import { Ico, Bubble, Outline, BackBar, Card, Para, Field, Logo } from "widgets.
 
 export global Rcpt {
     in property <string> text;
+    in property <string> text2;
+    in property <image> qr;
+    in property <bool> has-qr;
     in property <string> note;
     in property <bool> note-warn;
     in property <string> msg;
@@ -24,8 +27,12 @@ export component ReceiptScreen inherits Rectangle {
                     width: min(parent.width, rt.preferred-width + 48px); background: white; border-radius: 8px;
                     drop-shadow-blur: 6px; drop-shadow-color: #00000026; drop-shadow-offset-y: 1px;
                     Flickable {
-                        content-height: rt.preferred-height + 48px;
-                        rt := Text { x: 24px; y: 24px; text: Rcpt.text; font-family: "Roboto Mono"; font-size: 15px; color: C.ink; }
+                        content-height: rc.preferred-height + 48px;
+                        rc := VerticalLayout { x: 24px; y: 24px; width: parent.width - 48px; alignment: start;
+                            rt := Text { text: Rcpt.text; font-family: "Roboto Mono"; font-size: 15px; color: C.ink; }
+                            if Rcpt.has-qr: HorizontalLayout { alignment: center; padding-top: 4px; padding-bottom: 4px;
+                                Image { source: Rcpt.qr; width: 150px; height: 150px; image-rendering: pixelated; } }
+                            if Rcpt.has-qr: Text { text: Rcpt.text2; font-family: "Roboto Mono"; font-size: 15px; color: C.ink; } }
                     }
                 }
             }

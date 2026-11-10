@@ -15,10 +15,11 @@ import { Chip, L2 } from "kit.slint";
 import { Fx, FacturasScreen, InvRowV, Fd, FacturaScreen, Sh, SalesScreen, SaleV } from "facturas.slint";
 import { Cq, CuadreScreen, RefV } from "cuadre.slint";
 import { Rp, ReportesScreen, Kpi, Bar, Share, TopV } from "reportes.slint";
+import { Wz, WzDot, WzRow, WzUrl, DgiiWizardScreen } from "dgii.slint";
 import { Cat, CatalogScreen, CatV, FolderV, Ei, EditItemScreen, Ef, EditFolderScreen, St, SettingsScreen, Tx, TaxesScreen, Pr, PrinterScreen } from "admin.slint";
 
 export { C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
-    Chip, L2, Fx, InvRowV, Fd, Sh, SaleV, Cq, RefV, Rp, Kpi, Bar, Share, TopV, Cat, CatV, FolderV, Ei, Ef, St, Tx, Pr }
+    Chip, L2, Fx, InvRowV, Fd, Sh, SaleV, Cq, RefV, Rp, Kpi, Bar, Share, TopV, Cat, CatV, FolderV, Ei, Ef, St, Tx, Pr, Wz, WzDot, WzRow, WzUrl }
 
 export global Oa {
     in-out property <bool> open;
@@ -110,6 +111,7 @@ export component AppWindow inherits Window {
     if screen == "settings": SettingsScreen { }
     if screen == "taxes": TaxesScreen { }
     if screen == "printer": PrinterScreen { }
+    if screen == "dgii": DgiiWizardScreen { }
     if Oa.open: OpenAmountDialog { }
     if toast != "": Rectangle {
         y: parent.height - self.height - 28px; x: (parent.width - self.width) / 2;

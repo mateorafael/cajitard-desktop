@@ -13,6 +13,8 @@ fn maps() -> &'static (HashMap<String, String>, HashMap<String, String>) {
             es.entry((*k).into()).or_insert_with(|| (*e).into());
             en.entry((*k).into()).or_insert_with(|| (*n).into());
         }
+        // Same keys as Android, reworded for a computer (no "tableta", keychain instead of Android Keystore).
+        for (k, e, n) in DESKTOP_OVERRIDES { es.insert((*k).into(), (*e).into()); en.insert((*k).into(), (*n).into()); }
         (es, en)
     })
 }
@@ -39,7 +41,13 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("printer_ip_help", "Ej.: 192.168.1.50 (puerto 9100)", "E.g. 192.168.1.50 (port 9100)"),
     ("refresh", "Buscar otra vez", "Search again"),
     ("remove_photo", "Quitar foto", "Remove photo"),
-    ("settings_dgii_note_desktop", "La factura electrónica (e-CF) llega a la versión de computadora pronto.", "Electronic invoicing (e-CF) is coming soon to the desktop version."),
+    ("settings_dgii_note_desktop", "La factura electrónica (e-CF) se configura en Menú → Configurar DGII.", "Electronic invoicing (e-CF) is set up in Menu → DGII setup."),
+    ("relay_device_name", "Computadora CajitaRD", "CajitaRD computer"),
+    ("pick_p12_title", "Escoge tu firma digital (.p12 o .pfx)", "Choose your digital signature (.p12 or .pfx)"),
+    ("ecf_security_code", "Código de seguridad", "Security code"),
+    ("ecf_signed_at", "Fecha de firma", "Signed on"),
+    ("ecf_qr_scan", "Escanea para verificar en la DGII", "Scan to verify at the DGII"),
+    ("cert_remove", "Quitar certificado", "Remove certificate"),
     ("import_products", "Importar productos", "Import products"),
     ("import_pick", "Escoge el archivo .zip del catálogo", "Choose the catalog .zip file"),
     ("import_failed", "No se pudo importar ese archivo", "Couldn't import that file"),
@@ -54,6 +62,22 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("upd_uptodate_desktop", "Ya tienes la última versión.", "You have the latest version."),
     ("upd_offline_desktop", "No se pudo buscar. Revisa el internet.", "Couldn't check. Check the internet connection."),
     ("import_running", "Importando productos…", "Importing products…"),
+];
+
+const DESKTOP_OVERRIDES: &[(&str, &str, &str)] = &[
+    ("cert_privacy", "La llave privada se guarda en el llavero seguro de la computadora (Administrador de credenciales en Windows, Llavero en Mac). El archivo no se copia a ningún otro lugar.",
+        "The private key is stored in the computer's secure keychain (Credential Manager on Windows, Keychain on Mac). The file is not copied anywhere else."),
+    ("relay_connect", "Conectar esta computadora", "Connect this computer"),
+    ("relay_disconnect", "Desconectar esta computadora", "Disconnect this computer"),
+    ("relay_help", "Tus suplidores le mandan las facturas a la DGII y la DGII te las manda a ti. Con CajitaRD Relay esta computadora las recibe sin abrir nada en tu internet.",
+        "Suppliers send invoices to the DGII and the DGII forwards them to you. With CajitaRD Relay this computer receives them without opening anything on your network."),
+    ("relay_keep_open", "Deja CajitaRD abierto en horario de trabajo: si la computadora está apagada, la factura espera y te llega cuando la prendas.",
+        "Keep CajitaRD open during business hours: if the computer is off, the invoice waits and arrives when you turn it on."),
+    ("relay_need_cert", "Primero instala tu certificado digital: con él la computadora firma los acuses de recibo.", "Install your digital certificate first: the computer uses it to sign receipts."),
+    ("relay_unauthorized", "Esta computadora fue desconectada del relay. Conéctala otra vez.", "This computer was disconnected from the relay. Connect it again."),
+    ("relay_unverified", "Pendiente de confirmar con la DGII: qué pasa si la computadora está apagada cuando llega una factura.", "Pending DGII confirmation: what happens if the computer is off when an invoice arrives."),
+    ("wz_archivo_q", "Cuando compras el certificado digital, te lo mandan por correo o lo descargas de la página de la empresa. Guárdalo en esta computadora y escógelo aquí. La llave se guarda en el llavero seguro de la computadora; nunca sale de este equipo.",
+        "When you buy the certificate they email it or you download it. Save it on this computer and pick it here. The key is kept in the computer's secure keychain; it never leaves this device."),
 ];
 
 pub fn t(lang: &str, k: &str) -> String {

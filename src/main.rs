@@ -35,8 +35,9 @@ fn main() -> anyhow::Result<()> {
         a.toast = match a.import_zip(std::path::Path::new(p)) { Ok(r) => format!("{} / {}", r.added + r.updated, r.folders_total), Err(e) => e.to_string() };
     }
     let ui = AppWindow::new()?;
-    let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file) };
+    let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file), pick_p12: Rc::new(pick_p12) };
     app::wire(&ui, state.clone(), plat);
+    state.borrow_mut().start_background(); // e-CF worker + relay (threads with their own DB connection)
     state.borrow_mut().sync(&ui);
     app::check_updates(&state, &ui.as_weak(), false); // silent check at launch
     ui.run()?;
@@ -49,6 +50,13 @@ fn pick_zip() -> Option<PathBuf> {
 }
 #[cfg(not(feature = "desktop"))]
 fn pick_zip() -> Option<PathBuf> { None }
+
+#[cfg(feature = "desktop")]
+fn pick_p12() -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title("CajitaRD — firma digital (.p12 / .pfx)").add_filter("Certificado", &["p12", "pfx", "P12", "PFX"]).pick_file()
+}
+#[cfg(not(feature = "desktop"))]
+fn pick_p12() -> Option<PathBuf> { None }
 
 #[cfg(feature = "desktop")]
 fn pick_image() -> Option<PathBuf> {

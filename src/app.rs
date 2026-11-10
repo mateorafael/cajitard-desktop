@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub mod dgii;
 pub mod ops;
 pub use ops::Plat;
 
@@ -52,6 +53,9 @@ pub struct App {
     pub oa_amt: String,
     pub update: Option<crate::update::Entry>,
     pub ops: ops::Ops,
+    pub certs: crate::ecf::cert::CertStore,
+    pub wz: dgii::Wiz,
+    pub bg: dgii::Bg,
     images: HashMap<String, Image>,
 }
 
@@ -98,14 +102,32 @@ pub fn thumb(path: &Path, shape: Shape) -> Option<Image> {
     Some(Image::from_rgba8(buf))
 }
 
+/// The DGII verification QR as a crisp black-on-white image (4-module quiet zone, `scale` px per module).
+pub fn qr_image(data: &str, scale: u32) -> Option<Image> {
+    let code = qrcode::QrCode::with_error_correction_level(data.as_bytes(), qrcode::EcLevel::M).ok()?;
+    let n = code.width() as u32; let colors = code.to_colors(); let q = 4u32; let side = (n + 2 * q) * scale;
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(side, side);
+    let px = buf.make_mut_slice();
+    for y in 0..side { for x in 0..side {
+        let (mx, my) = ((x / scale) as i64 - q as i64, (y / scale) as i64 - q as i64);
+        let dark = mx >= 0 && my >= 0 && (mx as u32) < n && (my as u32) < n && colors[(my as u32 * n + mx as u32) as usize] == qrcode::Color::Dark;
+        let v = if dark { 0 } else { 255 };
+        px[(y * side + x) as usize] = slint::Rgba8Pixel { r: v, g: v, b: v, a: 255 };
+    } }
+    Some(Image::from_rgba8(buf))
+}
+
 fn ss(s: impl AsRef<str>) -> SharedString { SharedString::from(s.as_ref()) }
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
 
 impl App {
     pub fn open(data_dir: &Path) -> Result<App> {
         std::fs::create_dir_all(data_dir)?;
-        let conn = db::open(&data_dir.join("cajitard.db"))?;
-        Self::with_conn(conn, data_dir)
+        let path = data_dir.join("cajitard.db");
+        let conn = db::open(&path)?;
+        let mut a = Self::with_conn(conn, data_dir)?;
+        a.bg.db_path = Some(path);
+        Ok(a)
     }
     pub fn with_conn(conn: Connection, data_dir: &Path) -> Result<App> {
         let img_dir = data_dir.join("images");
@@ -115,7 +137,8 @@ impl App {
         let _ = repos::cash_current_or_open(&conn); // automatic, invisible cash session (fondo 0) — same as Android
         let mut a = App { conn, data_dir: data_dir.into(), img_dir, lang, screen: "pos".into(), cats: vec![], items: vec![], sel: None, cart: vec![], global: None,
             tip_on, tip_waived: false, checkout_key: ids::uuid_v7(), co: CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() },
-            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, ops: ops::Ops::default(), images: HashMap::new() };
+            last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, ops: ops::Ops::default(),
+            certs: dgii::certs(), wz: dgii::Wiz::default(), bg: dgii::Bg::default(), images: HashMap::new() };
         a.reload()?;
         Ok(a)
     }
@@ -217,6 +240,7 @@ impl App {
         let key = self.checkout_key.clone();
         let id = repos::checkout(&mut self.conn, &repos::CheckoutRequest { idempotency_key: &key, totals: &tot, payments: &all, buyer_rnc: rnc, buyer_name: buyer, note: None })?;
         self.replace_old(&id);
+        self.ecf_kick();
         self.clear_cart();
         self.last_sale = Some(id.clone());
         self.receipt_msg.clear();
@@ -257,7 +281,7 @@ impl App {
         ui.set_screen(ss(&self.screen));
         ui.set_toast(ss(&self.toast));
         let tot = self.totals();
-        let pending = repos::business(&self.conn).is_none();
+        let pending = !self.setup_complete();
         // POS
         let pos = ui.global::<Pos>();
         pos.set_setup_pending(pending);
@@ -338,7 +362,10 @@ impl App {
         // Receipt
         let (text, data) = self.receipt_text();
         let rc = ui.global::<Rcpt>();
-        rc.set_text(ss(text));
+        // The receipt preview shows the real QR where the printer will print it.
+        let qr = data.as_ref().and_then(|d| d.qr_url.as_deref()).and_then(|u| qr_image(u, 4));
+        let (top, bottom) = match text.split_once("[QR]\n") { Some((a, b)) if qr.is_some() => (a.trim_end_matches(' ').to_string(), b.to_string()), _ => (text.clone(), String::new()) };
+        rc.set_text(ss(top)); rc.set_text2(ss(bottom)); rc.set_has_qr(qr.is_some()); rc.set_qr(qr.unwrap_or_default());
         match data {
             Some(d) if d.encf.is_none() => { rc.set_note(ss(self.t("receipt_pending_note"))); rc.set_note_warn(true); }
             Some(d) => { rc.set_note(ss(format!("e-NCF {} · {}: {}", d.encf.unwrap_or_default(), self.t("state"), self.t(&format!("st_{}", d.ecf_state.unwrap_or_default()))))); rc.set_note_warn(false); }
@@ -403,7 +430,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pos, on_pay, |a| { if !a.cart.is_empty() { a.start_checkout(); } });
     on!(Pos, on_menu, |a| { a.go("menu"); });
     on!(Pos, on_toggle_lang, |a| { let l = if a.lang == "es" { "en" } else { "es" }; a.set_lang(l); });
-    on!(Pos, on_configure, |a| { a.toast = a.t("soon"); });
+    { let w5 = w.clone(); on!(Pos, on_configure, |a| { a.open_wizard(&w5.unwrap(), 0); }); }
     { let p = pick_zip.clone(); on!(Pos, on_import_products, |a| { import_with(&mut a, &*p); }); }
     // checkout
     on!(Co, on_back, |a| { a.screen = "pos".into(); });
@@ -426,7 +453,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     let app_u = app.clone(); let w_u = w.clone();
     let w4 = w.clone();
     { let p = pick_zip.clone(); on!(Mn, on_open, |a, k: SharedString| {
-        match k.as_str() { "about" => a.go("about"), "import_products" => { a.home(); import_with(&mut a, &*p); }
+        match k.as_str() { "about" => a.go("about"), "dgii_wizard" => a.open_wizard(&w4.unwrap(), 0), "import_products" => { a.home(); import_with(&mut a, &*p); }
             "upd_menu" => match a.update.clone() {
                 Some(e) => { crate::update::open_url(&e.url); a.toast = i18n::fmt(&a.t("upd_downloading_desktop"), &[&e.version_name]); }
                 None => { a.toast = a.t("upd_checking"); check_updates(&app_u, &w_u, true); }
@@ -454,6 +481,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         a.sync(ui);
     }))); }
     ops::wire(ui, app.clone(), plat.clone());
+    dgii::wire(ui, app.clone(), plat.clone());
     // toast auto-hide
     let t_app = app.clone(); let t_w = w.clone();
     let timer = Box::leak(Box::new(slint::Timer::default()));

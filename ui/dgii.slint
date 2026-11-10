@@ -1,0 +1,329 @@
+// "Configurar DGII": the 13-step wizard of the Android app (ui/DgiiWizard.kt). One tiny step per screen, a big picture,
+// an everyday comparison, a "¿Qué es esto?" on every step, a progress bar and checkmarks. Texts and rules come from Rust.
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { Section } from "kit.slint";
+
+export struct WzDot { done: bool, cur: bool }
+export struct WzRow { title: string, done: bool }
+export struct WzUrl { label: string, value: string }
+
+export global Wz {
+    in property <int> step;
+    in property <string> key: "hola";
+    in property <color> tint: #0F6E66;
+    in property <[image]> icons;
+    in property <[WzDot]> dots;
+    in property <string> step-of;
+    in property <string> done-n;
+    in property <float> progress;
+    in-out property <bool> help-open;
+    in-out property <bool> cert-help;
+    // shared bottom button + notes
+    in property <bool> show-next: true;
+    in property <bool> can-next: true;
+    in property <string> next-text;
+    in property <string> note;
+    in property <int> note-tone; // 0 muted, 1 ok, 2 warn, 3 danger
+    in property <string> after;
+    in property <int> after-tone;
+    // business
+    in-out property <string> legal;
+    in-out property <string> trade;
+    in-out property <string> rnc;
+    in-out property <string> addr;
+    in-out property <string> phone;
+    in property <string> legal-err;
+    in property <string> rnc-err;
+    in property <string> addr-err;
+    in property <string> phone-err;
+    in property <bool> itbis: true;
+    in property <string> path: "DIRECT";
+    // certificate / provider
+    in property <string> p12-name;
+    in property <bool> has-p12;
+    in property <bool> has-cert;
+    in-out property <string> pwd;
+    in property <string> pwd-err;
+    in property <bool> busy;
+    in-out property <string> purl;
+    in-out property <string> pkey;
+    in property <string> purl-err;
+    // ranges
+    in property <[string]> ranges;
+    in property <int> seq-type: 32;
+    in-out property <string> from;
+    in-out property <string> to;
+    in-out property <string> exp;
+    in property <string> to-err;
+    in property <string> exp-err;
+    in property <bool> can-add;
+    in property <string> seq-msg;
+    in property <bool> seq-ok;
+    // environment
+    in property <string> env: "TESTECF";
+    in property <bool> adv;
+    in-out property <string> u0;
+    in-out property <string> u1;
+    in-out property <string> u2;
+    in-out property <string> u3;
+    in-out property <string> u4;
+    in property <[string]> u-err: ["", "", "", "", ""];
+    // relay
+    in property <bool> paired;
+    in-out property <string> relay-url;
+    in-out property <string> relay-code;
+    in property <string> relay-url-err;
+    in property <bool> relay-can;
+    in property <bool> relay-busy;
+    in property <string> relay-msg;
+    in property <string> relay-line;
+    in property <string> relay-env;
+    in property <string> relay-state;
+    in property <int> relay-tone;
+    in property <[WzUrl]> relay-urls;
+    // test
+    in property <bool> testing;
+    in property <bool> has-test;
+    in property <bool> test-ok;
+    in property <[string]> test-lines;
+    in property <string> test-detail;
+    // listo
+    in property <bool> all;
+    in property <[WzRow]> rows;
+    callback back();
+    callback jump(int);
+    callback next();
+    callback changed();
+    callback demo(bool);
+    callback set-itbis(bool);
+    callback set-path(string);
+    callback pick-p12();
+    callback try-pwd();
+    callback set-type(int);
+    callback add-range();
+    callback set-env(string);
+    callback toggle-adv();
+    callback relay-connect();
+    callback relay-disconnect();
+    callback copy(string);
+    callback test();
+    callback finish();
+}
+
+global Tn {
+    public pure function c(t: int) -> color { if t == 1 { return C.ok; } if t == 2 { return C.warn; } if t == 3 { return C.danger; } return C.muted; }
+}
+
+// Big friendly picture: the step's icons in coloured circles joined by arrows (StepPicture).
+component StepPicture inherits Rectangle {
+    height: 170px; border-radius: 32px; background: Wz.tint.transparentize(88%);
+    HorizontalLayout { alignment: center; spacing: 14px;
+        for ic[k] in Wz.icons: HorizontalLayout { spacing: 14px; alignment: center;
+            if k > 0: Ico { source: Icons.arrow-forward; tint: Wz.tint.transparentize(40%); width: 40px; height: 40px; y: (parent.height - self.height) / 2; }
+            Rectangle { width: k == 0 ? 120px : 96px; height: self.width; border-radius: self.width / 2; y: (parent.height - self.height) / 2;
+                background: k == 0 ? Wz.tint : white;
+                Ico { source: ic; tint: k == 0 ? white : Wz.tint; width: k == 0 ? 68px : 54px; height: self.width; } }
+        }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> on;
+    in property <image> icon;
+    callback clicked();
+    min-height: row.preferred-height;
+    border-radius: C.card; background: on ? C.primary-soft : ta.has-hover ? #FAFBF9 : C.paper;
+    border-width: on ? 3px : 1px; border-color: on ? C.primary : C.line;
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    row := HorizontalLayout { padding: 18px; spacing: 14px;
+        Ico { source: root.icon; tint: C.primary; width: 44px; height: 44px; y: (parent.height - self.height) / 2; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1;
+            Text { text: root.label; font-size: 21px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+            Text { text: root.sub; font-size: 17px; color: C.muted; wrap: word-wrap; } }
+        if on: Ico { source: Icons.check-circle; tint: C.ok; width: 36px; height: 36px; y: (parent.height - self.height) / 2; }
+    }
+}
+
+component TypeBtn inherits Bubble {
+    in property <int> ty;
+    horizontal-stretch: 1; min-h: 84px; font-size: 22px;
+    fill: Wz.seq-type == ty ? C.primary : C.chip; text-color: Wz.seq-type == ty ? white : C.ink;
+    text: "E" + ty; sub: T.t("type_" + ty);
+    clicked => { Wz.set-type(ty); }
+}
+
+component Progress inherits Rectangle {
+    background: C.paper; drop-shadow-blur: 2px; drop-shadow-color: #00000014;
+    min-height: col.preferred-height;
+    col := VerticalLayout { padding-left: 16px; padding-right: 16px; padding-top: 10px; padding-bottom: 10px; spacing: 8px;
+        HorizontalLayout {
+            Text { text: Wz.step-of; font-size: 18px; font-weight: 700; color: C.ink; horizontal-stretch: 1; }
+            Text { text: Wz.done-n; font-size: 17px; font-weight: 700; color: C.ok; } }
+        Rectangle { height: 12px; border-radius: 6px; background: C.chip;
+            Rectangle { x: 0; width: parent.width * Wz.progress; height: 12px; border-radius: 6px; background: C.primary; animate width { duration: 200ms; } } }
+        HorizontalLayout { spacing: 6px; alignment: start;
+            for d[k] in Wz.dots: Rectangle { width: 44px; height: 44px; border-radius: 22px;
+                background: d.done ? C.ok : d.cur ? C.primary : C.chip; border-width: d.cur ? 3px : 0px; border-color: C.accent;
+                if d.done: Ico { source: Icons.check; tint: white; width: 26px; height: 26px; }
+                if !d.done: Text { text: k + 1; font-size: 17px; font-weight: 700; color: d.cur ? white : C.ink; }
+                TouchArea { clicked => { Wz.jump(k); } mouse-cursor: pointer; } } }
+    }
+}
+
+component Ok inherits Para { color: C.ok; font-size: 18px; }
+component Warn inherits Para { color: C.warn; font-size: 18px; }
+
+export component DgiiWizardScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("dgii_wizard"); back => { Wz.back(); } }
+        Progress { }
+        Flickable { vertical-stretch: 1;
+            HorizontalLayout { alignment: center; padding-left: 24px; padding-right: 24px;
+            VerticalLayout { width: min(820px, root.width - 48px); padding-top: 12px; padding-bottom: 32px; spacing: 10px; alignment: start;
+                StepPicture { }
+                Text { text: T.t("wz_" + Wz.key + "_t"); font-size: 30px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                Text { text: T.t("wz_" + Wz.key + "_a"); font-size: 20px; color: C.muted; wrap: word-wrap; }
+                HorizontalLayout { alignment: start;
+                    Rectangle { height: 52px; width: hl.preferred-width + 16px; border-radius: 16px; background: hta.has-hover ? C.primary-soft : transparent;
+                        hl := HorizontalLayout { spacing: 8px; padding-left: 8px; padding-right: 8px;
+                            Ico { source: Icons.help-outline; tint: C.primary; width: 26px; height: 26px; y: (parent.height - self.height) / 2; }
+                            Text { text: T.t("what_is_this"); font-size: 19px; font-weight: 700; color: C.primary; vertical-alignment: center; } }
+                        hta := TouchArea { clicked => { Wz.help-open = true; } mouse-cursor: pointer; } } }
+
+                // ---- 1 hola ----
+                if Wz.key == "hola": VerticalLayout { spacing: 10px;
+                    Para { text: T.t("wiz_pos_works"); color: C.muted; }
+                    Bubble { text: T.t("wz_start"); fill: C.ok; icon: Icons.arrow-forward; has-icon: true; clicked => { Wz.next(); } }
+                    Section { text: T.t("demo_mode"); }
+                    Para { text: T.t("demo_mode_help"); color: C.muted; }
+                    HorizontalLayout { spacing: 8px; alignment: start;
+                        Outline { text: T.t("demo_on"); clicked => { Wz.demo(true); } }
+                        Outline { text: T.t("demo_off"); clicked => { Wz.demo(false); } } } }
+                // ---- 2 nombre ----
+                if Wz.key == "nombre": VerticalLayout { spacing: 10px;
+                    Field { label: T.t("legal_name"); help: T.t("legal_name_help"); error: Wz.legal-err; text <=> Wz.legal; font-size: 26px; edited => { Wz.changed(); } }
+                    Field { label: T.t("trade_name"); help: T.t("wz_trade_help"); text <=> Wz.trade; edited => { Wz.changed(); } } }
+                // ---- 3 rnc ----
+                if Wz.key == "rnc": VerticalLayout { spacing: 10px;
+                    Field { label: "RNC / Cédula"; help: T.t("rnc_help"); error: Wz.rnc-err; numeric: true; text <=> Wz.rnc; font-size: 26px; edited => { Wz.changed(); } } }
+                // ---- 4 contacto ----
+                if Wz.key == "contacto": VerticalLayout { spacing: 10px;
+                    Field { label: T.t("address"); help: T.t("wz_contacto_a"); error: Wz.addr-err; text <=> Wz.addr; edited => { Wz.changed(); } }
+                    Field { label: T.t("phone"); help: T.t("wz_optional"); error: Wz.phone-err; numeric: true; text <=> Wz.phone; edited => { Wz.changed(); } } }
+                // ---- 5 itbis ----
+                if Wz.key == "itbis": VerticalLayout { spacing: 10px;
+                    Choice { label: T.t("itbis_yes"); sub: T.t("wz_itbis_yes_sub"); on: Wz.itbis; icon: Icons.percent; clicked => { Wz.set-itbis(true); } }
+                    Choice { label: T.t("itbis_no"); sub: T.t("wz_itbis_no_sub"); on: !Wz.itbis; icon: Icons.block; clicked => { Wz.set-itbis(false); } } }
+                // ---- 6 firma ----
+                if Wz.key == "firma": VerticalLayout { spacing: 10px;
+                    Choice { label: T.t("path_direct"); sub: T.t("wz_direct_sub"); on: Wz.path == "DIRECT"; icon: Icons.key; clicked => { Wz.set-path("DIRECT"); } }
+                    Choice { label: T.t("path_provider"); sub: T.t("wz_provider_sub"); on: Wz.path == "PROVIDER"; icon: Icons.business; clicked => { Wz.set-path("PROVIDER"); } } }
+                // ---- 7 archivo ----
+                if Wz.key == "archivo" && Wz.path == "PROVIDER": VerticalLayout { spacing: 10px;
+                    Para { text: T.t("provider_help"); }
+                    Field { label: T.t("provider_url"); help: T.t("provider_url_help"); error: Wz.purl-err; text <=> Wz.purl; edited => { Wz.changed(); } }
+                    Field { label: T.t("provider_key"); help: T.t("provider_key_help"); password: true; text <=> Wz.pkey; edited => { Wz.changed(); } } }
+                if Wz.key == "archivo" && Wz.path != "PROVIDER": VerticalLayout { spacing: 10px;
+                    Bubble { text: T.t("pick_p12"); sub: Wz.p12-name; min-h: 96px; icon: Icons.upload-file; has-icon: true; clicked => { Wz.pick-p12(); } }
+                    Outline { text: T.t("where_cert"); clicked => { Wz.cert-help = !Wz.cert-help; } }
+                    if Wz.cert-help: Card { Section { text: T.t("where_cert"); }
+                        Para { text: "• " + T.t("cert_h1"); } Para { text: "• " + T.t("cert_h2"); } Para { text: "• " + T.t("cert_h3"); } Para { text: "• " + T.t("cert_h4"); }
+                        Para { text: T.t("cert_h_nopromo"); color: C.muted; } } }
+                // ---- 8 clave ----
+                if Wz.key == "clave" && Wz.has-p12: VerticalLayout { spacing: 10px;
+                    Field { label: T.t("cert_password"); help: T.t("cert_password_help"); error: Wz.pwd-err; password: true; text <=> Wz.pwd; font-size: 26px; edited => { Wz.changed(); } accepted => { Wz.try-pwd(); } }
+                    Bubble { text: Wz.busy ? T.t("wz_checking") : T.t("wz_try_pwd"); fill: C.ok; enabled: !Wz.busy && Wz.pwd != ""; icon: Icons.lock-open; has-icon: true; clicked => { Wz.try-pwd(); } }
+                    Para { text: T.t("cert_privacy"); color: C.muted; } }
+                // ---- 9 numeros ----
+                if Wz.key == "numeros": VerticalLayout { spacing: 10px;
+                    for r in Wz.ranges: Ok { text: r; }
+                    Text { text: T.t("wz_which_type"); font-size: 19px; font-weight: 700; color: C.ink; }
+                    HorizontalLayout { spacing: 8px; TypeBtn { ty: 31; } TypeBtn { ty: 32; } TypeBtn { ty: 34; } }
+                    HorizontalLayout { spacing: 12px;
+                        Field { horizontal-stretch: 1; label: T.t("range_from"); help: T.t("range_help"); numeric: true; text <=> Wz.from; edited => { Wz.changed(); } }
+                        Field { horizontal-stretch: 1; label: T.t("range_to"); error: Wz.to-err; numeric: true; text <=> Wz.to; edited => { Wz.changed(); } } }
+                    Field { label: T.t("expiry_date"); help: T.t("expiry_help"); error: Wz.exp-err; text <=> Wz.exp; edited => { Wz.changed(); } }
+                    Bubble { text: T.t("add_range"); enabled: Wz.can-add; icon: Icons.add; has-icon: true; clicked => { Wz.add-range(); } }
+                    if Wz.seq-msg != "": Para { text: Wz.seq-msg; color: Wz.seq-ok ? C.ok : C.warn; font-size: 18px; } }
+                // ---- 10 ambiente ----
+                if Wz.key == "ambiente": VerticalLayout { spacing: 10px;
+                    Choice { label: T.t("env_TESTECF"); sub: T.t("wz_env_TESTECF_sub"); on: Wz.env == "TESTECF"; icon: Icons.sports-soccer; clicked => { Wz.set-env("TESTECF"); } }
+                    Choice { label: T.t("env_CERTECF"); sub: T.t("wz_env_CERTECF_sub"); on: Wz.env == "CERTECF"; icon: Icons.quiz; clicked => { Wz.set-env("CERTECF"); } }
+                    Choice { label: T.t("env_ECF"); sub: T.t("wz_env_ECF_sub"); on: Wz.env == "ECF"; icon: Icons.emoji-events; clicked => { Wz.set-env("ECF"); } }
+                    if Wz.env == "ECF": Para { text: T.t("env_prod_warning"); color: C.danger; font-size: 18px; }
+                    if Wz.path != "PROVIDER": Outline { text: T.t(Wz.adv ? "wz_adv_hide" : "wz_adv_show"); clicked => { Wz.toggle-adv(); } }
+                    if Wz.path != "PROVIDER" && Wz.adv: VerticalLayout { spacing: 10px;
+                        Para { text: T.t("endpoints_help"); color: C.muted; }
+                        Field { label: T.t("ep_recepcion"); error: Wz.u-err[0]; text <=> Wz.u0; font-size: 16px; edited => { Wz.changed(); } }
+                        Field { label: T.t("ep_recepcion_fc"); error: Wz.u-err[1]; text <=> Wz.u1; font-size: 16px; edited => { Wz.changed(); } }
+                        Field { label: T.t("ep_seed"); error: Wz.u-err[2]; text <=> Wz.u2; font-size: 16px; edited => { Wz.changed(); } }
+                        Field { label: T.t("ep_validate_seed"); error: Wz.u-err[3]; text <=> Wz.u3; font-size: 16px; edited => { Wz.changed(); } }
+                        Field { label: T.t("ep_status"); error: Wz.u-err[4]; text <=> Wz.u4; font-size: 16px; edited => { Wz.changed(); } } } }
+                // ---- 11 recibir ----
+                if Wz.key == "recibir": VerticalLayout { spacing: 10px;
+                    if Wz.relay-state != "": Rectangle { min-height: rs.preferred-height + 20px; border-radius: 14px; background: Tn.c(Wz.relay-tone);
+                        rs := Text { x: 16px; width: parent.width - 32px; text: Wz.relay-state; color: white; font-size: 18px; font-weight: 700; wrap: word-wrap; } }
+                    Section { text: "📥 " + T.t("relay_title"); }
+                    Para { text: T.t("relay_help"); }
+                    if !Wz.has-cert: Warn { text: T.t("relay_need_cert"); }
+                    if !Wz.paired: VerticalLayout { spacing: 10px;
+                        Field { label: T.t("relay_url"); help: T.t("relay_url_help"); error: Wz.relay-url-err; text <=> Wz.relay-url; edited => { Wz.changed(); } }
+                        Field { label: T.t("relay_code"); help: T.t("relay_code_help"); text <=> Wz.relay-code; font-size: 26px; edited => { Wz.changed(); } }
+                        Bubble { text: Wz.relay-busy ? T.t("relay_connecting") : T.t("relay_connect"); fill: C.ok; enabled: Wz.relay-can && !Wz.relay-busy; clicked => { Wz.relay-connect(); } } }
+                    if Wz.paired: VerticalLayout { spacing: 10px;
+                        Ok { text: Wz.relay-line; }
+                        Section { text: T.t("relay_urls"); }
+                        Para { text: Wz.relay-env; color: C.muted; }
+                        for u in Wz.relay-urls: Card {
+                            Text { text: u.label; font-size: 18px; font-weight: 700; color: C.ink; }
+                            Text { text: u.value; font-size: 17px; color: C.primary; wrap: word-wrap; }
+                            HorizontalLayout { alignment: start; Outline { text: T.t("copy"); icon: Icons.content-copy; has-icon: true; clicked => { Wz.copy(u.value); } } } }
+                        Para { text: T.t("relay_keep_open"); color: C.muted; }
+                        Outline { text: T.t("relay_disconnect"); fg: C.danger; clicked => { Wz.relay-disconnect(); } } }
+                    Para { text: T.t("relay_unverified"); color: C.muted; }
+                    if Wz.relay-msg != "": Para { text: Wz.relay-msg; color: C.danger; font-size: 18px; }
+                    Card {
+                        Text { text: T.t("wz_paste_title"); font-size: 20px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+                        Para { text: "1. " + T.t("wz_paste_1"); } Para { text: "2. " + T.t("wz_paste_2"); } Para { text: "3. " + T.t("wz_paste_3"); } Para { text: "4. " + T.t("wz_paste_4"); }
+                        Para { text: T.t("wz_paste_note"); color: C.muted; } } }
+                // ---- 12 prueba ----
+                if Wz.key == "prueba": VerticalLayout { spacing: 10px;
+                    Bubble { text: "📡 " + T.t("test_connection"); min-h: 96px; enabled: !Wz.testing; icon: Icons.wifi-tethering; has-icon: true; clicked => { Wz.test(); } }
+                    if Wz.testing: Para { text: T.t("testing"); }
+                    if Wz.has-test: Text { text: Wz.test-ok ? "✓ " + T.t("test_ok") : "✕ " + T.t("test_fail"); font-size: 24px; font-weight: 700; color: Wz.test-ok ? C.ok : C.danger; wrap: word-wrap; }
+                    for l in Wz.test-lines: Para { text: l; font-size: 18px; }
+                    if Wz.has-test && !Wz.test-ok: Para { text: T.t("test_fail_help"); color: C.muted; }
+                    if Wz.test-detail != "": Para { text: Wz.test-detail; color: C.muted; } }
+                // ---- 13 listo ----
+                if Wz.key == "listo": VerticalLayout { spacing: 8px;
+                    Para { text: T.t(Wz.all ? "wz_listo_all" : "wz_listo_some"); color: Wz.all ? C.ok : C.warn; font-size: 19px; }
+                    for r[k] in Wz.rows: Rectangle { min-height: 64px; border-radius: 18px; background: rta.has-hover ? #FAFBF9 : C.paper; border-width: 1px; border-color: C.line;
+                        HorizontalLayout { padding: 14px; spacing: 12px;
+                            Ico { source: r.done ? Icons.check-circle : Icons.radio-button-unchecked; tint: r.done ? C.ok : C.muted; width: 34px; height: 34px; y: (parent.height - self.height) / 2; }
+                            Text { text: r.title; font-size: 19px; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                            Text { text: T.t(r.done ? "done" : "pending"); font-size: 17px; font-weight: 700; color: r.done ? C.ok : C.warn; vertical-alignment: center; } }
+                        rta := TouchArea { clicked => { Wz.jump(k + 1); } mouse-cursor: pointer; } }
+                    Bubble { text: T.t("finish"); fill: C.ok; clicked => { Wz.finish(); } } }
+
+                if Wz.note != "": Para { text: Wz.note; color: Tn.c(Wz.note-tone); font-size: 18px; }
+                if Wz.show-next: Bubble { text: Wz.next-text; fill: C.ok; enabled: Wz.can-next; icon: Icons.arrow-forward; has-icon: true; clicked => { Wz.next(); } }
+                if Wz.after != "": Para { text: Wz.after; color: Tn.c(Wz.after-tone); font-size: 18px; }
+            } }
+        }
+    }
+    if Wz.help-open: Rectangle {
+        background: #00000066;
+        TouchArea { clicked => { Wz.help-open = false; } }
+        Rectangle { width: min(640px, root.width - 48px); height: min(hc.preferred-height, root.height - 64px); background: C.paper; border-radius: 28px;
+            drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+            TouchArea { }
+            hc := VerticalLayout { padding: 24px; spacing: 14px;
+                Text { text: T.t("what_is_this"); font-size: 26px; font-weight: 800; color: C.ink; }
+                Para { text: T.t("wz_" + Wz.key + "_q"); font-size: 19px; }
+                HorizontalLayout { alignment: end; Bubble { text: T.t("understood"); min-h: 64px; clicked => { Wz.help-open = false; } } } } }
+    }
+}
