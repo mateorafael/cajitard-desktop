@@ -490,7 +490,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         a.sync(ui);
     }))); }
     ops::wire(ui, app.clone(), plat.clone());
-    subscr::wire(ui, app.clone());
+    subscr::wire(ui, app.clone(), plat.clone());
     updui::wire(ui, app.clone());
     dgii::wire(ui, app.clone(), plat.clone());
     // about once a day: look for a newer version again (the prompt waits for an empty sales screen)

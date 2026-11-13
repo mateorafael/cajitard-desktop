@@ -164,6 +164,16 @@ impl SubClient<'_> {
         let t = self.call_text("checkout", rnc, name, &[("interval", json!(if annual { "annual" } else { "monthly" }))])?;
         Self::parse(&t)?.get("url").and_then(|u| u.as_str()).map(String::from).ok_or_else(|| err("respuesta"))
     }
+    /// "Mis facturas": one row per paid charge (raw JSON, parsed by `parse_invoices`).
+    pub fn invoices_json(&self, rnc: &str, name: Option<&str>) -> Result<String, SubError> { self.call_text("invoices", rnc, name, &[]) }
+    /// The PDF "Comprobante de pago" of one charge, as bytes (the relay answers JSON+base64 because the HTTP layer reads text).
+    pub fn invoice_pdf(&self, rnc: &str, name: Option<&str>, id: &str) -> Result<(String, Vec<u8>), SubError> {
+        let t = self.call_text("invoice-pdf", rnc, name, &[("id", json!(id)), ("encoding", json!("base64"))])?;
+        let m = Self::parse(&t)?;
+        let bytes = m.get("pdf_base64").and_then(|v| v.as_str()).and_then(|b| B64.decode(b).ok()).filter(|b| b.starts_with(b"%PDF")).ok_or_else(|| err("respuesta"))?;
+        let name = m.get("filename").and_then(|v| v.as_str()).map(sane_filename).unwrap_or_else(|| "comprobante.pdf".into());
+        Ok((name, bytes))
+    }
     pub fn portal_url(&self, rnc: &str, name: Option<&str>) -> Result<String, SubError> {
         let t = self.call_text("portal", rnc, name, &[])?;
         Self::parse(&t)?.get("url").and_then(|u| u.as_str()).map(String::from).ok_or_else(|| err("respuesta"))
@@ -171,6 +181,26 @@ impl SubClient<'_> {
 }
 
 /// I18n key of the friendly message for an error (same mapping as the Android `subErrKey`).
+/// One paid charge, as listed by the relay. Times are epoch ms, money in cents (ITBIS 18% included).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvRow { pub id: String, pub number: String, pub paid_at: i64, pub period_start: i64, pub period_end: i64, pub amount_cents: i64, pub itbis_cents: i64 }
+/// Newest first. Rows without an id or a positive amount are dropped.
+pub fn parse_invoices(json: &str) -> Option<Vec<InvRow>> {
+    let m: Value = serde_json::from_str(json).ok()?;
+    let mut v: Vec<InvRow> = m.get("invoices")?.as_array()?.iter().filter_map(|o| {
+        let n = |k: &str| o.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+        let id = o.get("id")?.as_str()?.to_string(); let amount = n("amount_cents");
+        if id.is_empty() || amount <= 0 { return None; }
+        Some(InvRow { id, number: o.get("number").and_then(|x| x.as_str()).unwrap_or("").to_string(), paid_at: n("paid_at"), period_start: n("period_start"), period_end: n("period_end"), amount_cents: amount, itbis_cents: n("itbis_cents") })
+    }).collect();
+    v.sort_by(|a, b| b.paid_at.cmp(&a.paid_at)); Some(v)
+}
+/// A file name that is safe to offer in a save dialog (no paths, only letters, digits, dash, dot).
+pub fn sane_filename(n: &str) -> String {
+    let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
+    let s = s.trim_matches('.').to_string(); if s.is_empty() { "comprobante.pdf".into() } else if s.ends_with(".pdf") { s } else { format!("{s}.pdf") }
+}
+
 pub fn err_key(e: &SubError) -> &'static str {
     match e.code.as_str() {
         "sin_certificado" => "sub_err_cert", "certificado_distinto" => "sub_err_cert_other", "pagos_no_disponibles" => "sub_soon",
@@ -200,7 +230,7 @@ mod tests {
     use super::*;
     fn v(state: &str, period_end: Option<i64>, grace_ends: Option<i64>, enforce: bool) -> SubView {
         SubView { rnc: Some("131234567".into()), name: Some("Colmado".into()), state: state.into(), period_end, grace_ends, cancel_at_period_end: false, interval: None,
-            enforce, payments_available: true, can_manage: false, grace_days: 5, offline_days: 7, monthly_cents: 149000, annual_cents: 1490000, currency: "dop".into() }
+            enforce, payments_available: true, can_manage: false, grace_days: 5, offline_days: 7, monthly_cents: 100000, annual_cents: 1000000, currency: "dop".into() }
     }
     const T0: i64 = 1_800_000_000_000;
 
@@ -246,9 +276,9 @@ mod tests {
     }
     #[test] fn view_parses_the_relay_json() {
         let j = r#"{"rnc":"131234567","name":"Colmado","state":"past_due","period_end":1,"grace_ends":2,"cancel_at_period_end":true,"interval":"monthly","enforce":true,
-            "payments_available":false,"can_manage":true,"grace_days":5,"offline_days":7,"prices":{"monthly":{"amount_cents":149000},"annual":{"amount_cents":1490000},"currency":"dop"}}"#;
+            "payments_available":false,"can_manage":true,"grace_days":5,"offline_days":7,"prices":{"monthly":{"amount_cents":100000},"annual":{"amount_cents":1000000},"currency":"dop"}}"#;
         let p = SubView::parse(j).unwrap();
-        assert_eq!((p.state.as_str(), p.period_end, p.grace_ends, p.monthly_cents, p.annual_cents), ("past_due", Some(1), Some(2), 149000, 1490000));
+        assert_eq!((p.state.as_str(), p.period_end, p.grace_ends, p.monthly_cents, p.annual_cents), ("past_due", Some(1), Some(2), 100000, 1000000));
         assert!(p.enforce && p.can_manage && p.cancel_at_period_end && !p.payments_available);
         assert!(SubView::parse("nope").is_none() && SubView::parse("{}").is_none());
     }
@@ -308,4 +338,26 @@ mod tests {
     }
     fn rand_core_compat() -> impl rsa::rand_core::CryptoRngCore { rsa::rand_core::OsRng }
     #[test] fn only_https_urls_open() { assert!(url_ok("https://x.y") && !url_ok("http://evil.com") && !url_ok("javascript:alert(1)")); }
+    #[test] fn invoices_parse_sort_and_pdf_download() {
+        let j = r#"{"invoices":[{"id":"hp:a","number":"CP-000001","paid_at":10,"period_start":10,"period_end":20,"amount_cents":100000,"itbis_cents":15254},
+            {"id":"hp:b","number":"CP-000002","paid_at":30,"period_start":30,"period_end":40,"amount_cents":100000,"itbis_cents":15254},{"id":"","amount_cents":5},{"id":"hp:z","amount_cents":0}]}"#;
+        let r = parse_invoices(j).unwrap(); assert_eq!(r.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["hp:b", "hp:a"]); assert_eq!((r[0].amount_cents, r[0].itbis_cents), (100000, 15254));
+        assert!(parse_invoices("nope").is_none() && parse_invoices("{}").is_none() && parse_invoices(r#"{"invoices":[]}"#).unwrap().is_empty());
+        let key = rsa::RsaPrivateKey::new(&mut rand_core_compat(), 1024).unwrap();
+        let proof = Proof { key, token: Some("131234567.tok".into()) };
+        let seen = std::cell::RefCell::new(Vec::<(String, String)>::new());
+        let http = |_m: &str, u: &str, b: Option<&str>, _t: Option<&str>| -> Result<String> {
+            seen.borrow_mut().push((u.to_string(), b.unwrap_or("").to_string()));
+            if u.ends_with("/invoices") { return Ok(j.into()); }
+            if b.is_some_and(|b| b.contains("hp:bad")) { return Ok(format!(r#"{{"filename":"x.pdf","pdf_base64":"{}"}}"#, B64.encode(b"<html>not a pdf"))); }
+            Ok(format!(r#"{{"filename":"../../etc/comprobante CP-000002.pdf","pdf_base64":"{}"}}"#, B64.encode(b"%PDF-1.4\n%%EOF")))
+        };
+        let cl = SubClient { base: "https://r.example".into(), proof: &proof, http: &http };
+        assert_eq!(parse_invoices(&cl.invoices_json("131234567", None).unwrap()).unwrap().len(), 2);
+        let (name, bytes) = cl.invoice_pdf("131234567", Some("Colmado"), "hp:b").unwrap();
+        assert!(bytes.starts_with(b"%PDF")); assert!(!name.contains('/') && name.ends_with(".pdf"), "{name}");
+        let body: Value = serde_json::from_str(&seen.borrow().last().unwrap().1).unwrap(); assert_eq!((body["id"].as_str(), body["encoding"].as_str()), (Some("hp:b"), Some("base64")));
+        assert_eq!(cl.invoice_pdf("131234567", None, "hp:bad").unwrap_err().code, "respuesta", "a non-PDF answer is never saved");
+        assert_eq!(sane_filename("a b/c.pdf"), "a_b_c.pdf");
+    }
 }

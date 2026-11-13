@@ -3,6 +3,8 @@
 import { C, T, Icons } from "theme.slint";
 import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
 
+export struct SubInvV { id: string, number: string, date: string, period: string, amount: string }
+
 export global Sb {
     // red countdown (sales screen + Suscripción while the 5-day unpaid grace runs)
     in property <bool> banner;
@@ -33,6 +35,11 @@ export global Sb {
     in property <string> checked;
     in property <bool> busy;
     in-out property <bool> annual;
+    in property <[SubInvV]> invoices;
+    in property <bool> inv-empty;
+    callback open-invoices();
+    callback inv-back();
+    callback open-invoice(string);
     in-out property <bool> code-open;
     in-out property <string> code;
     in-out property <string> rnc-in;
@@ -143,6 +150,16 @@ export component SubscriptionScreen inherits Rectangle {
                         VerticalLayout { horizontal-stretch: 1; alignment: center;
                             Text { text: Sb.status; font-size: 27px; font-weight: 800; color: tone-color; wrap: word-wrap; }
                             Text { text: Sb.explain; font-size: 18px; color: C.ink; wrap: word-wrap; } } } }
+                // Mis facturas: one compact folder row
+                if !Sb.need-rnc: Rectangle { height: 76px; background: Sb.red ? C.paper : C.paper; border-radius: C.card; border-width: 1px; border-color: C.line;
+                    HorizontalLayout { padding-left: 16px; padding-right: 12px; spacing: 14px;
+                        Rectangle { width: 48px; height: 48px; y: (parent.height - self.height) / 2; border-radius: 14px; background: C.primary-soft;
+                            Ico { source: Icons.folder; tint: C.primary; width: 28px; height: 28px; } }
+                        VerticalLayout { horizontal-stretch: 1; alignment: center;
+                            Text { text: T.t("sub_inv_title"); font-size: 21px; font-weight: 700; color: C.ink; }
+                            Text { text: T.t("sub_inv_row_help"); font-size: 16px; color: C.muted; overflow: elide; } }
+                        Ico { source: Icons.chevron-right; tint: C.muted; width: 32px; height: 32px; y: (parent.height - self.height) / 2; } }
+                    TouchArea { clicked => { Sb.open-invoices(); } mouse-cursor: pointer; } }
                 // who
                 if Sb.need-rnc: Card {
                     Text { text: T.t("sub_rnc_ask"); font-size: 20px; font-weight: 700; color: C.ink; wrap: word-wrap; }
@@ -189,6 +206,32 @@ export component SubscriptionScreen inherits Rectangle {
                     Text { text: Sb.checked; font-size: 16px; color: C.muted; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                     Outline { text: T.t("sub_refresh"); icon: Icons.refresh; has-icon: true; clicked => { Sb.refresh(); } } }
                 Para { text: T.t("sub_keep_safe"); color: C.muted; font-size: 17px; }
+            } }
+    }
+}
+
+// Mis facturas: a list screen (back arrow). One row per paid charge; tapping a row saves its PDF "Comprobante de pago".
+export component SubInvoicesScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("sub_inv_title"); back => { Sb.inv-back(); } }
+        Flickable { vertical-stretch: 1; content-height: lc.preferred-height + 40px;
+            lc := VerticalLayout { x: (parent.width - self.width) / 2; y: 16px; width: min(720px, parent.width - 32px); spacing: 10px; alignment: start;
+                if Sb.msg != "": Rectangle { background: C.accent-soft; border-radius: 18px; height: im.preferred-height + 28px;
+                    im := VerticalLayout { x: 14px; y: 14px; width: parent.width - 28px; Text { text: Sb.msg; font-size: 18px; color: C.ink; wrap: word-wrap; } } }
+                if Sb.busy && Sb.invoices.length == 0: Para { text: T.t("sub_inv_loading"); color: C.muted; }
+                if Sb.inv-empty: Card { Text { text: T.t("sub_inv_empty"); font-size: 19px; color: C.ink; wrap: word-wrap; } }
+                for inv in Sb.invoices: Rectangle { height: 92px; border-radius: C.card; border-width: 1px; border-color: C.line; background: ia.has-hover ? C.primary-soft : C.paper;
+                    HorizontalLayout { padding-left: 16px; padding-right: 14px; spacing: 12px;
+                        Rectangle { width: 44px; height: 44px; y: (parent.height - self.height) / 2; border-radius: 12px; background: C.primary-soft;
+                            Ico { source: Icons.description; tint: C.primary; width: 26px; height: 26px; } }
+                        VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Text { text: inv.date; font-size: 20px; font-weight: 700; color: C.ink; }
+                            Text { text: inv.period; font-size: 16px; color: C.muted; overflow: elide; }
+                            Text { text: T.t("sub_inv_tap"); font-size: 15px; color: C.primary; font-weight: 600; } }
+                        Text { text: inv.amount; font-size: 22px; font-weight: 800; color: C.ink; vertical-alignment: center; } }
+                    ia := TouchArea { clicked => { Sb.open-invoice(inv.id); } mouse-cursor: pointer; } }
+                if Sb.invoices.length > 0: Para { text: T.t("sub_inv_note"); color: C.muted; font-size: 16px; }
             } }
     }
 }

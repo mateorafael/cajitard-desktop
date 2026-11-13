@@ -223,7 +223,7 @@ fn main() -> anyhow::Result<()> {
         let now = cajitard::core::ids::now_ms();
         let view = |state: &str, period_end: i64, grace: Option<i64>, enforce: bool, pay: bool| serde_json::json!({"state": state, "period_end": period_end, "grace_ends": grace, "enforce": enforce,
             "payments_available": pay, "can_manage": state == "active", "grace_days": 5, "offline_days": 7,
-            "prices": {"monthly": {"amount_cents": 149000}, "annual": {"amount_cents": 1490000}, "currency": "dop"}}).to_string();
+            "prices": {"monthly": {"amount_cents": 100000}, "annual": {"amount_cents": 1000000}, "currency": "dop"}}).to_string();
         let set = |json: String, ok_at: i64| { let mut a = state.borrow_mut(); sub::save_ok(&a.conn, &json, ok_at); a.sub_load(); a.ops.sub.msg = None; a.ops.sub.launch = false; a.ops.sub.busy = false; };
         let goto = |scr: &str| { let mut a = state.borrow_mut(); a.screen = "pos".into(); a.ops.stack.clear(); if scr != "pos" { a.go(scr); } };
         pos.invoke_back_to_all(); ui.global::<Rcpt>().invoke_new_sale();
@@ -235,6 +235,12 @@ fn main() -> anyhow::Result<()> {
         goto("pos"); sync(&state); shot(&window, &out, "desktop-sub-5-banner-rojo-ventas.png");
         { let mut a = state.borrow_mut(); a.ops.sub.launch = true; } sync(&state); shot(&window, &out, "desktop-sub-7-aviso-al-abrir.png");
         { let mut a = state.borrow_mut(); a.ops.sub.launch = false; }
+        // Mis facturas: the compact folder row on Suscripción, then the list (one row per paid charge) and the empty state
+        set(view("active", now + 20 * d, None, false, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-misfacturas-1-carpeta.png");
+        { let mut a = state.borrow_mut(); let t0 = now - 70 * d; let row = |n: i64, at: i64| serde_json::json!({"id": format!("hp:{n}"), "number": format!("CP-{n:06}"), "paid_at": at, "period_start": at, "period_end": at + 30 * d, "amount_cents": 100000, "base_cents": 84746, "itbis_cents": 15254, "interval": "monthly"});
+          a.ops.sub.invoices = sub::parse_invoices(&serde_json::json!({"invoices": [row(1, t0), row(2, t0 + 30 * d), row(3, t0 + 60 * d)]}).to_string()).unwrap(); a.go("sub_invoices"); }
+        sync(&state); shot(&window, &out, "desktop-misfacturas-2-lista.png");
+        { let mut a = state.borrow_mut(); a.ops.sub.invoices.clear(); } sync(&state); shot(&window, &out, "desktop-misfacturas-3-vacia.png");
         // never paid (enforcement off)
         set(view("none", 0, None, false, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-2-suscripcion-sin-pagar.png");
         set(view("active", now + 20 * d, None, false, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-3-suscripcion-activa.png");

@@ -22,10 +22,13 @@ pub struct SubState {
     pub pending_manual: Option<(String, String)>,
     /// Opens a URL in the browser (None = the OS default). Tests capture it.
     pub opener: Option<Box<dyn Fn(&str)>>,
+    /// "Mis facturas": the paid charges (cached in settings so the list also shows offline)
+    pub invoices: Vec<sub::InvRow>,
+    pub plat: Option<Plat>,
 }
 
 #[derive(Clone, Debug)]
-pub enum SubJob { Status { force: bool }, Redeem(String), Checkout(bool), Portal }
+pub enum SubJob { Status { force: bool }, Redeem(String), Checkout(bool), Portal, Invoices, InvoicePdf(String) }
 
 /// Ownership proof without login: the relay token of this paired computer (only when it belongs to the RNC) or the DGII certificate in the OS keychain.
 pub struct DeskProof { token: Option<String>, signer: Option<RsaSigner> }
@@ -35,12 +38,19 @@ impl SubProof for DeskProof {
     fn sign(&self, msg: &[u8]) -> Option<Vec<u8>> { self.signer.as_ref().map(|s| s.sign_raw(msg)) }
 }
 
+const INV_CACHE: &str = "sub.invoices";
 const MONTHS_ES: [&str; 12] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 pub fn sub_date(lang: &str, ms: i64) -> String {
     let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
     use chrono::Datelike;
     if lang == "en" { format!("{} {}, {}", MONTHS_EN[d.month0() as usize], d.day(), d.year()) } else { format!("{} de {} de {}", d.day(), MONTHS_ES[d.month0() as usize], d.year()) }
+}
+pub fn sub_date_short(lang: &str, ms: i64) -> String {
+    let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
+    use chrono::Datelike;
+    let m = if lang == "en" { &MONTHS_EN[d.month0() as usize][..3] } else { &MONTHS_ES[d.month0() as usize][..3] };
+    format!("{} {} {}", d.day(), m, d.year())
 }
 pub fn sub_date_time(lang: &str, ms: i64) -> String {
     let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
@@ -77,6 +87,22 @@ impl App {
     }
     /// Opening Suscripción: clear the message and look again right now.
     pub fn sub_enter(&mut self) { self.ops.sub.msg = None; self.ops.sub.launch = false; self.sub_load(); self.sub_check(true); }
+
+    /// "Mis facturas": show what we have (cache) right away and ask the relay for the current list.
+    pub fn sub_open_invoices(&mut self) {
+        self.ops.sub.msg = None;
+        if self.ops.sub.invoices.is_empty() { if let Some(r) = repos::setting(&self.conn, INV_CACHE).and_then(|j| sub::parse_invoices(&j)) { self.ops.sub.invoices = r; } }
+        self.go("sub_invoices"); self.sub_run(SubJob::Invoices);
+    }
+    /// Tap on a row: download the PDF, then ask where to save it (native dialog).
+    pub fn sub_open_invoice(&mut self, id: &str) { if self.ops.sub.invoices.iter().any(|i| i.id == id) { self.sub_run(SubJob::InvoicePdf(id.to_string())); } }
+    fn sub_pdf_done(&mut self, r: Result<(String, Vec<u8>), SubError>) {
+        self.ops.sub.busy = false;
+        match r {
+            Ok((name, bytes)) => match self.ops.sub.plat.clone() { Some(p) => self.save_export(&p, &name, Ok(bytes)), None => self.ops.sub.msg = Some("sub_err_generic".into()) },
+            Err(e) => self.ops.sub.msg = Some(sub::err_key(&e).into()),
+        }
+    }
 
     /// On launch (force = false) and then once a day; never blocks the UI and stays silent offline unless the owner asked.
     pub fn sub_check(&mut self, force: bool) {
@@ -118,6 +144,15 @@ impl App {
     fn sub_spawn_as(&mut self, job: SubJob, rnc: String, name: Option<String>) {
         let (base, proof) = (self.sub_base(), self.sub_proof());
         self.ops.sub.busy = true;
+        if let SubJob::InvoicePdf(id) = job.clone() {
+            std::thread::spawn(move || {
+                let http = |m: &str, u: &str, b: Option<&str>, t: Option<&str>| sub::net_http(m, u, b, t);
+                let cl = SubClient { base, proof: &proof, http: &http };
+                let r = cl.invoice_pdf(&rnc, name.as_deref(), &id);
+                dgii::post(move |a| a.sub_pdf_done(r));
+            });
+            return;
+        }
         std::thread::spawn(move || {
             let http = |m: &str, u: &str, b: Option<&str>, t: Option<&str>| sub::net_http(m, u, b, t);
             let cl = SubClient { base, proof: &proof, http: &http };
@@ -127,6 +162,8 @@ impl App {
                 SubJob::Redeem(c) => cl.redeem_json(&rnc, n, c),
                 SubJob::Checkout(annual) => cl.checkout_url(&rnc, n, *annual),
                 SubJob::Portal => cl.portal_url(&rnc, n),
+                SubJob::Invoices => cl.invoices_json(&rnc, n),
+                SubJob::InvoicePdf(_) => unreachable!("handled above"),
             };
             dgii::post(move |a| a.sub_done(&job, r));
         });
@@ -143,7 +180,12 @@ impl App {
             (SubJob::Checkout(_) | SubJob::Portal, Ok(url)) => {
                 if sub::url_ok(&url) { self.ops.sub.pay_pending = true; self.ops.sub.pay_pending_since = now; match &self.ops.sub.opener { Some(f) => f(&url), None => crate::update::open_url(&url) } } else { self.ops.sub.msg = Some("sub_err_generic".into()); }
             }
+            (SubJob::Invoices, Ok(j)) => match sub::parse_invoices(&j) {
+                Some(rows) => { let _ = repos::set_setting(&self.conn, INV_CACHE, Some(&j)); self.ops.sub.invoices = rows; }
+                None => self.ops.sub.msg = Some("sub_err_generic".into()),
+            },
             (_, Err(e)) => { self.ops.sub.msg = Some(sub::err_key(&e).into()); }
+            (SubJob::InvoicePdf(_), Ok(_)) => {}
         }
         if matches!(job, SubJob::Redeem(_)) { self.ops.sub.pending_manual = None; }
         self.sub_load();
@@ -179,7 +221,7 @@ impl App {
         sb.set_need_rnc(rnc.is_none());
         sb.set_business(ss(name.or_else(|| v.and_then(|v| v.name.clone())).unwrap_or_else(|| "—".into())));
         sb.set_rnc(ss(rnc.unwrap_or_default()));
-        let (monthly, annual) = (v.map(|v| v.monthly_cents).filter(|c| *c > 0).unwrap_or(149_000), v.map(|v| v.annual_cents).filter(|c| *c > 0).unwrap_or(1_490_000));
+        let (monthly, annual) = (v.map(|v| v.monthly_cents).filter(|c| *c > 0).unwrap_or(100_000), v.map(|v| v.annual_cents).filter(|c| *c > 0).unwrap_or(1_000_000));
         sb.set_price_month(ss(i18n::fmt(&self.t("sub_price_month"), &[&money::format_rd(monthly)])));
         sb.set_price_year(ss(i18n::fmt(&self.t("sub_price_year"), &[&money::format_rd(annual)])));
         let saved = monthly * 12 - annual;
@@ -191,11 +233,16 @@ impl App {
         sb.set_msg(ss(key.map(|k| self.t(k)).unwrap_or_default())); sb.set_msg_ok(key == Some("sub_code_ok")); sb.set_msg_cert(key == Some("sub_err_cert"));
         sb.set_checked(ss(match snap.last_ok_ms { Some(ms) => i18n::fmt(&self.t("sub_checked"), &[&sub_date_time(&self.lang, ms)]), None => self.t("sub_never_checked") }));
         sb.set_busy(st.busy);
+        let rows: Vec<SubInvV> = st.invoices.iter().map(|i| SubInvV { id: ss(&i.id), number: ss(&i.number), date: ss(sub_date_short(&self.lang, i.paid_at)),
+            period: ss(i18n::fmt(&self.t("sub_inv_period"), &[&sub_date_short(&self.lang, i.period_start), &sub_date_short(&self.lang, i.period_end)])), amount: ss(money::format_rd(i.amount_cents)) }).collect();
+        sb.set_invoices(slint::ModelRc::new(slint::VecModel::from(rows)));
+        sb.set_inv_empty(st.invoices.is_empty() && !st.busy);
         sb.set_annual(st.annual);
     }
 }
 
-pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>) {
+pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
+    app.borrow_mut().ops.sub.plat = Some(plat);
     let w = ui.as_weak();
     macro_rules! on {
         ($setter:ident, |$a:ident, $ui:ident| $body:block) => {{
@@ -208,6 +255,13 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>) {
         }};
     }
     on!(on_back, |a, ui| { a.back(); });
+    on!(on_open_invoices, |a, ui| { a.sub_open_invoices(); });
+    on!(on_inv_back, |a, ui| { a.back(); });
+    { let app = app.clone(); let w = w.clone(); ui.global::<Sb>().on_open_invoice(move |id| {
+        let Some(ui) = w.upgrade() else { return };
+        { let mut a = app.borrow_mut(); a.sub_open_invoice(&id); }
+        let mut s = app.borrow_mut(); s.sync(&ui);
+    }); }
     on!(on_pay_now, |a, ui| { a.go("sub"); a.sub_enter(); });
     on!(on_launch_close, |a, ui| { a.ops.sub.launch = false; });
     on!(on_subscribe, |a, ui| { let annual = ui.global::<Sb>().get_annual(); a.ops.sub.annual = annual; a.sub_run(SubJob::Checkout(annual)); });
@@ -352,5 +406,33 @@ mod tests {
         assert_eq!(sub::identity(&a.conn), (Some("131234567".into()), Some("Colmado La Esquina".into())));
         // with an RNC already saved, the saved one wins
         assert_eq!(a.sub_redeem_ident("999999999", "Otro").unwrap().0, "131234567");
+    }
+
+    const INV_JSON: &str = r#"{"invoices":[{"id":"hp:1","number":"CP-000001","paid_at":1700000000000,"period_start":1700000000000,"period_end":1702592000000,"amount_cents":100000,"itbis_cents":15254},
+        {"id":"hp:2","number":"CP-000002","paid_at":1702600000000,"period_start":1702600000000,"period_end":1705192000000,"amount_cents":100000,"itbis_cents":15254}]}"#;
+    #[test] fn mis_facturas_list_is_loaded_cached_and_shown_offline() {
+        let mut a = app();
+        a.sub_done(&SubJob::Invoices, Ok(INV_JSON.into()));
+        assert_eq!(a.ops.sub.invoices.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["hp:2", "hp:1"], "newest first");
+        a.sub_done(&SubJob::Invoices, Ok("garbage".into())); assert_eq!(a.ops.sub.invoices.len(), 2, "a bad answer keeps the list"); assert_eq!(a.ops.sub.msg.as_deref(), Some("sub_err_generic"));
+        // reopen the app: the cached list is there before the network answers (and with no RNC the job just reports it)
+        let mut b = app(); repos::set_setting(&b.conn, "sub.invoices", Some(INV_JSON)).unwrap();
+        b.sub_open_invoices(); assert_eq!(b.screen, "sub_invoices"); assert_eq!(b.ops.sub.invoices.len(), 2);
+        b.back(); assert_ne!(b.screen, "sub_invoices");
+    }
+    #[test] fn mis_facturas_pdf_goes_through_the_native_save_dialog() {
+        let mut a = app(); a.sub_done(&SubJob::Invoices, Ok(INV_JSON.into()));
+        let asked = Rc::new(RefCell::new(Vec::<String>::new())); let asked2 = asked.clone();
+        let mut p = Plat::headless(); p.save_file = Rc::new(move |n, _cb| asked2.borrow_mut().push(n.to_string()));   // the dialog is open: nobody answers yet
+        a.ops.sub.plat = Some(p);
+        a.sub_pdf_done(Ok(("comprobante-CP-000002.pdf".into(), b"%PDF-1.4\n%%EOF".to_vec())));
+        assert_eq!(asked.borrow().as_slice(), ["comprobante-CP-000002.pdf"]); assert!(!a.ops.sub.busy);
+        // the user picked a place: the exact bytes are written there
+        let dest = std::env::temp_dir().join(format!("cp-{}.pdf", ids::uuid_v7()));
+        a.write_export(&dest, b"%PDF-1.4\n%%EOF".to_vec()); assert_eq!(std::fs::read(&dest).unwrap(), b"%PDF-1.4\n%%EOF"); let _ = std::fs::remove_file(&dest);
+        // errors are friendly, nothing is asked
+        a.sub_pdf_done(Err(SubError { code: "no_encontrada".into(), http: 404 })); assert!(a.ops.sub.msg.is_some()); assert_eq!(asked.borrow().len(), 1);
+        // unknown row ids never reach the network
+        a.ops.sub.msg = None; a.sub_open_invoice("hp:nope"); assert!(a.ops.sub.msg.is_none() && !a.ops.sub.busy);
     }
 }

@@ -16,7 +16,7 @@ import { Fx, FacturasScreen, InvRowV, Fd, FacturaScreen, Sh, SalesScreen, SaleV 
 import { Cq, CuadreScreen, RefV } from "cuadre.slint";
 import { Rp, ReportesScreen, Kpi, Bar, Share, TopV } from "reportes.slint";
 import { Up, UpdateDialog } from "update.slint";
-import { Sb, SubBanner, SubLaunchDialog, SubBlockScreen, SubscriptionScreen } from "sub.slint";
+import { Sb, SubBanner, SubLaunchDialog, SubBlockScreen, SubscriptionScreen, SubInvoicesScreen } from "sub.slint";
 import { Wz, WzDot, WzRow, WzUrl, DgiiWizardScreen } from "dgii.slint";
 import { Cat, CatalogScreen, CatV, FolderV, Ei, EditItemScreen, Ef, EditFolderScreen, St, SettingsScreen, Tx, TaxesScreen, Pr, PrinterScreen } from "admin.slint";
 
@@ -115,6 +115,7 @@ export component AppWindow inherits Window {
     if screen == "printer": PrinterScreen { width: root.width; height: root.height; }
     if screen == "dgii": DgiiWizardScreen { width: root.width; height: root.height; }
     if screen == "sub": SubscriptionScreen { width: root.width; height: root.height; }
+    if screen == "sub_invoices": SubInvoicesScreen { width: root.width; height: root.height; }
     if screen == "subblock": SubBlockScreen { width: root.width; height: root.height; }
     if Sb.launch && screen == "pos": SubLaunchDialog { width: root.width; height: root.height; }
     if Up.show: UpdateDialog { width: root.width; height: root.height; }

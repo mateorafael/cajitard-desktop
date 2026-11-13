@@ -147,11 +147,11 @@ impl App {
     }
 
     // ---------- export ----------
-    fn save_export(&mut self, plat: &Plat, name: &str, bytes: Result<Vec<u8>>) {
+    pub(crate) fn save_export(&mut self, plat: &Plat, name: &str, bytes: Result<Vec<u8>>) {
         let bytes = match bytes { Ok(b) => b, Err(e) => { self.toast = format!("{e}"); return } };
         (plat.save_file)(name, Box::new(move |path| { if let Some(path) = path { super::dgii::post(move |a| a.write_export(&path, bytes)); } }));
     }
-    fn write_export(&mut self, path: &Path, bytes: Vec<u8>) {
+    pub(crate) fn write_export(&mut self, path: &Path, bytes: Vec<u8>) {
         match std::fs::write(path, bytes) {
             Ok(()) => { self.toast = i18n::fmt(&self.t("export_saved"), &[&path.to_string_lossy()]); crate::update::open_url(&path.to_string_lossy()); }
             Err(e) => self.toast = format!("{e}"),
