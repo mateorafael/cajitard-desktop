@@ -603,6 +603,7 @@
 "sub_code_ok": "¡Listo! Tu negocio ya es gratis para siempre.",
 "sub_code_open": "Escribir",
 "sub_code_use": "Usar código",
+"sub_code_use_rnc": "Usaremos el RNC y el nombre que escribiste arriba, y los guardamos por ti.",
 "sub_err_active": "Tu suscripción ya está activa.",
 "sub_err_cert": "Para esto necesitamos tu certificado digital de la DGII. Configúralo en Menú → Configurar DGII. Con él comprobamos que el RNC es tuyo, sin usuario ni contraseña.",
 "sub_err_cert_other": "Este RNC ya está atado a otro certificado. Si cambiaste de certificado, escríbenos y te ayudamos.",

@@ -603,6 +603,7 @@
 "sub_code_ok": "Done! Your business is now free forever.",
 "sub_code_open": "Enter",
 "sub_code_use": "Use code",
+"sub_code_use_rnc": "We will use the RNC and name you typed above, and save them for you.",
 "sub_err_active": "Your subscription is already active.",
 "sub_err_cert": "We need your DGII digital certificate for this. Set it up in Menu → Set up DGII. It proves the RNC is yours, with no username or password.",
 "sub_err_cert_other": "This RNC is already tied to another certificate. If you changed certificates, contact us and we will help.",

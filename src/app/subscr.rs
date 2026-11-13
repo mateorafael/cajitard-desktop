@@ -18,6 +18,8 @@ pub struct SubState {
     pub launch: bool,
     pub launch_checked: bool,
     pub annual: bool,
+    /// RNC + name typed next to the promo code before any RNC was saved: saved only when the code works.
+    pub pending_manual: Option<(String, String)>,
     /// Opens a URL in the browser (None = the OS default). Tests capture it.
     pub opener: Option<Box<dyn Fn(&str)>>,
 }
@@ -97,6 +99,23 @@ impl App {
     }
     fn sub_spawn(&mut self, job: SubJob) {
         let (Some(rnc), name) = sub::identity(&self.conn) else { return };
+        self.sub_spawn_as(job, rnc, name);
+    }
+    /// "Tengo un código" with no RNC saved yet: use the RNC typed on the screen (must be 9 or 11 digits).
+    pub fn sub_redeem(&mut self, code: &str, rnc_in: &str, name_in: &str) {
+        self.ops.sub.msg = None;
+        match self.sub_redeem_ident(rnc_in, name_in) { Err(k) => self.ops.sub.msg = Some(k.into()), Ok((r, n)) => self.sub_spawn_as(SubJob::Redeem(code.to_string()), r, n) }
+    }
+    pub fn sub_redeem_ident(&mut self, rnc_in: &str, name_in: &str) -> Result<(String, Option<String>), &'static str> {
+        let (r, n) = sub::identity(&self.conn);
+        if let Some(r) = r.filter(|r| sub::valid_rnc(r)) { self.ops.sub.pending_manual = None; return Ok((r, n)); }
+        let typed: String = rnc_in.chars().filter(|c| c.is_ascii_digit()).take(11).collect();
+        if !sub::valid_rnc(&typed) { return Err("sub_err_rnc"); }
+        let name = name_in.trim().to_string();
+        self.ops.sub.pending_manual = Some((typed.clone(), name.clone()));
+        Ok((typed, Some(name).filter(|n| !n.is_empty())))
+    }
+    fn sub_spawn_as(&mut self, job: SubJob, rnc: String, name: Option<String>) {
         let (base, proof) = (self.sub_base(), self.sub_proof());
         self.ops.sub.busy = true;
         std::thread::spawn(move || {
@@ -120,12 +139,13 @@ impl App {
             (SubJob::Status { force }, Ok(j)) if sub::SubView::parse(&j).is_some() => { let _ = force; sub::save_ok(&self.conn, &j, now); }
             (SubJob::Status { force }, Ok(_)) => { sub::save_try(&self.conn, now); if *force { self.ops.sub.msg = Some("sub_err_generic".into()); } }
             (SubJob::Status { force }, Err(e)) => { sub::save_try(&self.conn, now); if *force { self.ops.sub.msg = Some(sub::err_key(&e).into()); } }
-            (SubJob::Redeem(_), Ok(j)) => { if sub::SubView::parse(&j).is_some() { sub::save_ok(&self.conn, &j, now); self.ops.sub.msg = Some("sub_code_ok".into()); } else { self.ops.sub.msg = Some("sub_err_generic".into()); } }
+            (SubJob::Redeem(_), Ok(j)) => { if sub::SubView::parse(&j).is_some() { if let Some((r, n)) = self.ops.sub.pending_manual.take() { sub::save_manual(&self.conn, &r, &n); } sub::save_ok(&self.conn, &j, now); self.ops.sub.msg = Some("sub_code_ok".into()); } else { self.ops.sub.msg = Some("sub_err_generic".into()); } }
             (SubJob::Checkout(_) | SubJob::Portal, Ok(url)) => {
                 if sub::url_ok(&url) { self.ops.sub.pay_pending = true; self.ops.sub.pay_pending_since = now; match &self.ops.sub.opener { Some(f) => f(&url), None => crate::update::open_url(&url) } } else { self.ops.sub.msg = Some("sub_err_generic".into()); }
             }
-            (_, Err(e)) => self.ops.sub.msg = Some(sub::err_key(&e).into()),
+            (_, Err(e)) => { self.ops.sub.msg = Some(sub::err_key(&e).into()); }
         }
+        if matches!(job, SubJob::Redeem(_)) { self.ops.sub.pending_manual = None; }
         self.sub_load();
         // paid and visible: stop the "waiting for the payment" re-checks
         if self.ops.sub.pay_pending && (self.sub_show() == Show::Active || now - self.ops.sub.pay_pending_since > 30 * 60_000) { self.ops.sub.pay_pending = false; }
@@ -195,7 +215,8 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>) {
         let v = a.ops.sub.snap.view.clone();
         match v { Some(v) if v.payments_available && v.can_manage => a.sub_run(SubJob::Portal), Some(v) if !v.payments_available => a.ops.sub.msg = Some("sub_soon".into()), _ => a.ops.sub.msg = Some("sub_err_nomanage".into()) }
     });
-    on!(on_redeem, |a, ui| { let code = ui.global::<Sb>().get_code().trim().to_uppercase(); if code.chars().count() >= 4 { a.sub_run(SubJob::Redeem(code)); } });
+    on!(on_redeem, |a, ui| { let sb = ui.global::<Sb>(); let code = sb.get_code().trim().to_uppercase();
+        if code.chars().count() >= 4 { a.sub_redeem(&code, &sb.get_rnc_in(), &sb.get_name_in()); } });
     on!(on_refresh, |a, ui| { a.ops.sub.msg = None; a.sub_check(true); });
     on!(on_save_manual, |a, ui| {
         let sb = ui.global::<Sb>(); let rnc: String = sb.get_rnc_in().chars().filter(|c| c.is_ascii_digit()).take(11).collect();
@@ -310,5 +331,26 @@ mod tests {
         let a = app();
         assert_eq!(a.t("sub_alert_title"), "PAGAR SUSCRIPCIÓN"); assert_eq!(a.t("sub_alert_lose"), "PERDERÁS ACCESO A LA DGII"); assert_eq!(a.t("sub_pay_now"), "Pagar ahora");
         assert_eq!((a.days_text(5), a.days_text(1), a.days_text(0)), ("5 DÍAS".to_string(), "1 DÍA".to_string(), "0 DÍAS".to_string()));
+    }
+    #[test] fn code_without_saved_rnc_uses_the_typed_rnc_and_saves_it_only_when_the_code_works() {
+        let mut a = app();
+        assert_eq!(sub::identity(&a.conn), (None, None));
+        // invalid RNC: clear message, nothing prepared, nothing saved
+        for bad in ["", "1234", "13123456", "1312345678"] { assert_eq!(a.sub_redeem_ident(bad, "Colmado"), Err("sub_err_rnc"), "{bad}"); }
+        a.sub_redeem("CODIGO", "1234", "Colmado");
+        assert_eq!(a.ops.sub.msg.as_deref(), Some("sub_err_rnc")); assert!(!a.ops.sub.busy && a.ops.sub.pending_manual.is_none());
+        assert_eq!(sub::identity(&a.conn), (None, None));
+        // valid (dashes are ignored): uses the typed RNC and name
+        assert_eq!(a.sub_redeem_ident("131-234-567", " Colmado La Esquina "), Ok(("131234567".into(), Some("Colmado La Esquina".into()))));
+        // wrong code: the RNC is NOT saved
+        a.sub_done(&SubJob::Redeem("NOPE".into()), Err(SubError { code: "codigo_invalido".into(), http: 403 }));
+        assert_eq!(a.ops.sub.msg.as_deref(), Some("sub_err_code")); assert_eq!(sub::identity(&a.conn), (None, None));
+        // right code: RNC + name saved and the business is free forever, in one step
+        a.sub_redeem_ident("131234567", "Colmado La Esquina").unwrap();
+        a.sub_done(&SubJob::Redeem("OK".into()), Ok(view_json("free", 0, None, true)));
+        assert_eq!(a.ops.sub.msg.as_deref(), Some("sub_code_ok")); assert_eq!(a.sub_show(), Show::Free);
+        assert_eq!(sub::identity(&a.conn), (Some("131234567".into()), Some("Colmado La Esquina".into())));
+        // with an RNC already saved, the saved one wins
+        assert_eq!(a.sub_redeem_ident("999999999", "Otro").unwrap().0, "131234567");
     }
 }

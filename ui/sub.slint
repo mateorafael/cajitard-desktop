@@ -172,12 +172,13 @@ export component SubscriptionScreen inherits Rectangle {
                     Outline { text: T.t("sub_btn_manage"); icon: Icons.settings; has-icon: true; clicked => { Sb.manage(); } }
                     Para { text: T.t("sub_manage_help"); color: C.muted; font-size: 17px; }
                 }
-                // promo code
-                if !Sb.free && !Sb.need-rnc: Card {
+                // promo code: always there (before an RNC is saved it uses the RNC typed above)
+                if !Sb.free: Card {
                     HorizontalLayout { spacing: 10px;
                         Text { text: T.t("sub_code_have"); font-size: 20px; font-weight: 700; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; }
                         Outline { text: Sb.code-open ? T.t("sub_close") : T.t("sub_code_open"); clicked => { Sb.code-open = !Sb.code-open; } } }
                     if Sb.code-open: Field { label: T.t("sub_code_label"); text <=> Sb.code; help: T.t("sub_code_help"); }
+                    if Sb.code-open && Sb.need-rnc: Para { text: T.t("sub_code_use_rnc"); color: C.muted; font-size: 17px; }
                     if Sb.code-open: Bubble { text: T.t("sub_code_use"); enabled: Sb.code.character-count >= 4 && !Sb.busy; clicked => { Sb.redeem(); } }
                 }
                 if Sb.msg != "": Rectangle { background: Sb.msg-ok ? C.primary-soft : C.accent-soft; border-radius: 18px; height: mt.preferred-height + 28px;

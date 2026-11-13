@@ -55,6 +55,10 @@ fn main() -> anyhow::Result<()> {
     // 0) first run: empty catalog
     sync(&state); shot(&window, &out, "00-primer-uso.png");
 
+    // 0b) Suscripción before any RNC exists: RNC + name card, and "Tengo un código" right there (open)
+    { { let mut a = state.borrow_mut(); a.go("sub"); } ui.global::<Sb>().set_code_open(true); sync(&state); shot(&window, &out, "desktop-sub-0-sin-rnc-codigo.png");
+      ui.global::<Sb>().set_code_open(false); let mut a = state.borrow_mut(); a.ops.sub.busy = false; a.screen = "pos".into(); a.ops.stack.clear(); }
+
     // 1) Mala Noche No! catalog with propina legal on
     if let Some(z) = &zip { state.borrow_mut().import_zip(Path::new(z))?; }
     state.borrow_mut().set_tip(true)?;
