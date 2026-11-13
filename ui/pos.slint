@@ -1,5 +1,5 @@
 import { C, T, Icons, Art } from "theme.slint";
-import { Pic, Picture, Logo, Ico, Bubble, Outline } from "widgets.slint";
+import { Pic, Picture, Logo, Ico, Bubble, Outline, Card } from "widgets.slint";
 import { Sb, SubBanner } from "sub.slint";
 
 export struct Tab { id: string, name: string, art: string, on: bool }
@@ -47,6 +47,7 @@ export global Pos {
     in property <string> replacing;
     in-out property <bool> chooser;
     callback cancel-edit();
+    callback load-demo();
     callback new-item();
     callback new-folder();
     callback edit-folder();
@@ -228,15 +229,22 @@ component ItemGrid inherits Rectangle {
 }
 
 component EmptyCatalog inherits Rectangle {
-    VerticalLayout {
-        alignment: center; padding: 24px; spacing: 12px;
-        HorizontalLayout { alignment: center;
-            Rectangle { width: 132px; height: 132px; border-radius: 66px; background: C.primary-soft;
-                Rectangle { width: 92px; height: 92px; border-radius: 46px; background: C.primary;
-                    Ico { source: Icons.upload-file; tint: white; width: 48px; height: 48px; } } } }
-        Text { text: T.t("empty_catalog"); font-size: 18px; color: C.muted; horizontal-alignment: center; wrap: word-wrap; }
-        HorizontalLayout { alignment: center;
-            Bubble { width: 420px; min-h: 96px; text: T.t("import_products"); icon: Icons.upload-file; has-icon: true; clicked => { Pos.import-products(); } } }
+    Flickable { content-height: ec.preferred-height + 48px;
+        ec := HorizontalLayout { y: 24px; padding-left: 24px; padding-right: 24px; alignment: center;
+            Card { max-width: 620px; preferred-width: 620px; pad: 32px;
+                HorizontalLayout { alignment: center;
+                    Rectangle { width: 132px; height: 132px; border-radius: 66px; background: C.primary-soft;
+                        Rectangle { width: 92px; height: 92px; border-radius: 46px; background: C.primary;
+                            Ico { source: Icons.add-a-photo; tint: white; width: 48px; height: 48px; } } } }
+                Rectangle { height: 12px; }
+                Text { text: T.t("empty_title"); font-size: 30px; font-weight: 700; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: T.t("empty_catalog"); font-size: 18px; color: C.muted; horizontal-alignment: center; wrap: word-wrap; }
+                Rectangle { height: 8px; }
+                Bubble { min-h: 96px; text: T.t("add_first"); icon: Icons.photo-camera; has-icon: true; clicked => { Pos.new-item(); } }
+                Bubble { min-h: 96px; text: T.t("add_first_folder"); icon: Icons.create-new-folder; has-icon: true; fill: C.accent; text-color: C.ink; clicked => { Pos.new-folder(); } }
+                Text { text: T.t("folder_explain"); font-size: 16px; color: C.muted; wrap: word-wrap; }
+                Outline { text: T.t("load_demo"); icon: Icons.auto-awesome; has-icon: true; clicked => { Pos.load-demo(); } }
+            } }
     }
 }
 

@@ -713,6 +713,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     // POS additions
     on!(Pos, on_cancel_edit, |a, ui| { a.cancel_edit(); });
     on!(Pos, on_add_new, |a, ui| { match a.sel.clone() { Some(f) => a.new_item(Some(f)), None => ui.global::<Pos>().set_chooser(true) } });
+    on!(Pos, on_load_demo, |a, ui| { if a.items.is_empty() && a.cats.is_empty() { let _ = repos::load_demo(&mut a.conn); let _ = a.reload(); } });
     on!(Pos, on_new_item, |a, ui| { a.new_item(None); });
     on!(Pos, on_new_folder, |a, ui| { a.new_folder(); });
     on!(Pos, on_edit_folder, |a, ui| { if let Some(f) = a.sel.clone() { a.edit_folder(&f); } });
