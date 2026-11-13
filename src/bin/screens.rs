@@ -176,7 +176,7 @@ fn main() -> anyhow::Result<()> {
 
     // 43) printer with a business logo (the logo also goes on the receipt below)
     state.borrow().save_logo(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/img/logo_fg.png")))?;
-    { let a = state.borrow(); let r = a.logo_raster(58); assert!(matches!(r, Some(cajitard::print::escpos::Block::Raster { width_px: 256, .. }))); }
+    { let a = state.borrow(); let r = a.logo_raster(58, None); assert!(matches!(r, Some(cajitard::print::escpos::Block::Raster { width_px: 256, .. }))); let z = a.logo_raster(58, Some("zpl")); assert!(matches!(z, Some(cajitard::print::escpos::Block::Raster { width_px: 128, .. }))); }
     ui.global::<Mn>().invoke_back(); pos.invoke_menu(); mn.invoke_open("printer".into()); shot(&window, &out, "43-impresora-logo.png"); ui.global::<Pr>().invoke_back();
 
     // 41–42) a sale after setup: signed right away → receipt with the DGII QR + security code, and the factura detail
@@ -189,6 +189,28 @@ fn main() -> anyhow::Result<()> {
     ui.global::<Rcpt>().invoke_new_sale(); pos.invoke_menu(); mn.invoke_open("invoices".into()); ui.global::<Fx>().invoke_open(qsale.into());
     shot(&window, &out, "42-factura-qr.png");
     ui.global::<Fd>().invoke_back(); ui.global::<Fx>().invoke_back(); mn.invoke_back();
+
+    // 43-neto) factura lines without ITBIS: 300 + 250, then subtotal, ITBIS, propina, total
+    pos.invoke_back_to_all(); ui.global::<Rcpt>().invoke_new_sale();
+    let (id300, id250) = {
+        let a = state.borrow();
+        let frozen = a.cats.iter().find(|c| c.name == "Frozen").map(|c| c.id.clone());
+        let virgen = a.cats.iter().find(|c| c.name.to_ascii_lowercase().contains("alcohol")).map(|c| c.id.clone());
+        let i300 = a.items.iter().find(|i| i.price_minor == 30000 && frozen.as_ref().is_some_and(|f| i.category_id.as_ref() == Some(f))).map(|i| i.id.clone());
+        let i250 = a.items.iter().find(|i| i.price_minor == 25000 && virgen.as_ref().is_some_and(|f| i.category_id.as_ref() == Some(f))).map(|i| i.id.clone());
+        (i300, i250)
+    };
+    if let (Some(a), Some(b)) = (id300, id250) {
+        pos.invoke_tap_tile(1, a.into());
+        pos.invoke_tap_tile(1, b.into());
+        pos.invoke_pay(); ui.global::<Co>().invoke_quick(0); ui.global::<Co>().invoke_finish();
+        let sale = state.borrow().last_sale.clone().unwrap_or_default();
+        ui.global::<Rcpt>().invoke_new_sale(); pos.invoke_menu(); mn.invoke_open("invoices".into()); ui.global::<Fx>().invoke_open(sale.into());
+        shot(&window, &out, "43-factura-neto.png");
+        ui.global::<Fd>().invoke_back(); ui.global::<Fx>().invoke_back(); mn.invoke_back();
+    } else {
+        anyhow::bail!("expected a Frozen item at 300.00 and a Sin alcohol item at 250.00");
+    }
 
     // 9) English
     pos.invoke_toggle_lang(); pos.invoke_back_to_all();

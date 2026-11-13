@@ -69,7 +69,13 @@ Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) ju
 - Logo del negocio en el recibo (imagen ESC/POS, 256 px en 58 mm / 384 px en 80 mm)
 - Tests: `cargo test --no-default-features --lib` (usa `java tools/EcfCheck.java` como oráculo de XSD y XMLDSig). Prueba local del relay: `cargo build --no-default-features --example relay_e2e && node tools/relay-e2e.mjs ../cajitard-relay`
 
+**Fase 4 (lista, 0.4.0):**
+- Impresora de etiquetas 4" (RP425 / RP4xx): el trabajo sale en TSPL y ZPL, por USB (modo Térmica USB) o por la red (puerto 9100). No hay Bluetooth en la versión de escritorio.
+- Letra de factura a tamaño normal, nombres largos en dos líneas, logo de 128 px en etiquetas (256/384 en ESC/POS)
+- El QR deja el espacio según su tamaño real
+- Cada línea del recibo y de la factura sale sin ITBIS; después van Subtotal sin ITBIS, ITBIS, Propina legal 10% y TOTAL
+
 **Pendiente:**
 - Verificar contra la DGII real (TESTECF/CERTECF) con un certificado de verdad
-- La impresora del sistema imprime el recibo como texto (sin imagen de QR ni logo); las térmicas ESC/POS sí los imprimen
+- La impresora del sistema imprime el recibo como texto (sin imagen de QR ni logo); las térmicas ESC/POS y las de etiquetas (USB o red) sí los imprimen
 - dibujitos para productos, cámara, pantalla de ayuda

@@ -8,6 +8,7 @@ use crate::data::sales::VoidResult;
 use crate::export::{self, Cell, Sheet};
 use crate::fmt as f;
 use crate::print::escpos::{Block, EscPos};
+use crate::print::job;
 use crate::print::transport::{self, Target};
 use chrono::{Datelike, Local, NaiveDate};
 use std::collections::BTreeSet;
@@ -86,21 +87,26 @@ impl App {
         let mode = repos::setting(&self.conn, "printer.mode").unwrap_or_else(|| "system".into());
         Target::from_settings(Some(&mode), repos::setting(&self.conn, "printer.name").as_deref(), repos::setting(&self.conn, "printer.host").as_deref())
     }
+    pub fn job_lang(&self) -> &'static str {
+        let name = repos::setting(&self.conn, "printer.name");
+        let saved = repos::setting(&self.conn, "printer.lang");
+        job::lang(name.as_deref(), self.paper(), saved.as_deref())
+    }
     /// Sends blocks to the configured printer; returns the message to show (printed / print_failed: …).
     pub fn print_blocks(&self, blocks: &[Block]) -> String {
         let Some(t) = self.target() else { return self.t("no_printer") };
         let paper = self.paper();
         let cols = if paper >= 80 { 48 } else { 32 };
-        let bytes = EscPos::new(paper).encode(blocks);
+        let bytes = job::encode(blocks, paper, self.job_lang());
         let text = receipt::preview(blocks, cols);
         match transport::send(&t, &bytes, &text) { Ok(()) => self.t("printed"), Err(e) => format!("{}: {e}", self.t("print_failed")) }
     }
     pub fn print_sale(&self, id: &str) -> String {
-        let es = self.lang == "es"; let cols = if self.paper() >= 80 { 48 } else { 32 };
+        let es = self.lang == "es"; let paper = self.paper(); let cols = if paper >= 80 { 48 } else { 32 };
         match receipt::load(&self.conn, id, es, &|k| i18n::t(&self.lang, k)) {
             Ok(d) => {
                 let mut b = receipt::blocks(&d, cols, es);
-                if let Some(l) = self.logo_raster(self.paper()) { b.insert(0, l); }
+                if let Some(l) = self.logo_raster(paper, Some(self.job_lang())) { b.insert(0, l); }
                 let r = self.print_blocks(&b);
                 if r == self.t("printed") { let _ = crate::ecf::processor::EcfProcessor::mark_delivered(&self.conn, id); } // the customer has the signed RI: a later correction needs a Nota de Crédito
                 r
@@ -116,18 +122,23 @@ impl App {
         img.save_with_format(self.logo_path(), image::ImageFormat::Png)?; Ok(())
     }
     pub fn logo_image(&self) -> Option<Image> { Image::load_from_path(&self.logo_path()).ok().filter(|_| self.logo_path().exists()) }
-    /// ReceiptLoader.logo: at most 256 px wide on 58 mm (384 on 80 mm), transparent = white, luminance threshold.
-    pub fn logo_raster(&self, paper_mm: u32) -> Option<Block> {
+    /// ReceiptLoader.logo: 256 px on 58 mm ESC/POS, 384 on 80 mm, 128 px on label printers (4" / ZPL).
+    pub fn logo_raster(&self, paper_mm: u32, lang: Option<&str>) -> Option<Block> {
         let src = image::open(self.logo_path()).ok()?.to_rgba8();
-        let max_w = if paper_mm >= 80 { 384 } else { 256 };
+        let max_w = job::logo_max_px(paper_mm, lang);
         let w = (max_w.min(src.width()) / 8 * 8).max(8); let h = ((src.height() as f32 * w as f32 / src.width() as f32) as u32).max(1);
         let bm = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
         let gray: Vec<u8> = bm.pixels().map(|p| if p[3] < 128 { 255 } else { ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8 }).collect();
         Some(EscPos::to_raster(&gray, w, h))
     }
     pub fn test_print(&self) -> String {
-        self.print_blocks(&[Block::center_bold("CajitaRD"), Block::center("Prueba de impresión / Test print"), Block::center("ñ á é í ó ú ¿ ¡ RD$"), Block::Rule,
-            Block::pair("ITBIS 18%", "18.00"), Block::Qr { data: "https://dgii.gov.do".into(), module: 6 }, Block::Cut])
+        let paper = self.paper();
+        let lang = self.job_lang();
+        let mut b = vec![];
+        if let Some(l) = self.logo_raster(paper, Some(lang)) { b.push(l); }
+        b.extend([Block::center_bold("CajitaRD"), Block::center("Prueba de impresión / Test print"), Block::center("ñ á é í ó ú ¿ ¡ RD$"), Block::Rule,
+            Block::pair("ITBIS 18%", "18.00"), Block::Qr { data: "https://dgii.gov.do".into(), module: 6 }, Block::Cut]);
+        self.print_blocks(&b)
     }
 
     // ---------- export ----------
@@ -407,7 +418,7 @@ impl App {
         fd.set_title(ss(s.str("encf").unwrap_or_else(|| self.t("inv_no_encf"))));
         fd.set_type_label(ss(self.t(f::type_key(s.l("ecf_type"))))); fd.set_pill(ss(self.t(&f::pill_key(st)))); fd.set_tone(tone_of(st));
         fd.set_meta(ss(format!("{} · {}{}", f::local_time(&s.s("created_at")), s.str("buyer_name").unwrap_or_else(|| self.t("inv_final_consumer")), s.str("buyer_rnc").map(|r| format!(" · RNC {r}")).unwrap_or_default())));
-        fd.set_lines(model(x.lines.iter().map(|l| l2(format!("{} × {}", money::format_qty(l.l("qty_milli").abs()), l.s("description")), money::format(l.l("net_minor") + l.l("itbis_minor")))).collect()));
+        fd.set_lines(model(x.lines.iter().map(|l| l2(format!("{} × {}", money::format_qty(l.l("qty_milli").abs()), l.s("description")), money::format(l.l("net_minor")))).collect()));
         let sum_by = |tc: &str, col: &str| -> i64 { x.lines.iter().filter(|l| l.s("tax_class") == tc).map(|l| l.l(col)).sum() };
         let mut taxes = vec![l2(self.t("inv_base") + " 18%", money::format(sum_by("ITBIS_STANDARD", "net_minor"))), l2("ITBIS 18%", money::format(sum_by("ITBIS_STANDARD", "itbis_minor")))];
         if sum_by("ITBIS_REDUCED", "net_minor") != 0 { taxes.push(l2(self.t("inv_base") + " 16%", money::format(sum_by("ITBIS_REDUCED", "net_minor")))); taxes.push(l2("ITBIS 16%", money::format(sum_by("ITBIS_REDUCED", "itbis_minor")))); }
@@ -824,9 +835,22 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         } });
     // Impresora
     on!(Pr, on_back, |a, ui| { a.back(); });
-    on!(Pr, on_set_paper, |a, ui, p: i32| { let _ = repos::set_setting(&a.conn, "printer.paper", Some(&p.to_string())); });
+    on!(Pr, on_set_paper, |a, ui, p: i32| {
+        let _ = repos::set_setting(&a.conn, "printer.paper", Some(&p.to_string()));
+        if p >= 100 { let _ = repos::set_setting(&a.conn, "printer.lang", Some(job::LANG_ZPL)); }
+    });
     on!(Pr, on_set_mode, |a, ui, m: i32| { let _ = repos::set_setting(&a.conn, "printer.mode", Some(["system", "raw", "net"][m as usize])); a.ops.pr_msg.clear(); });
-    on!(Pr, on_pick, |a, ui, i: i32| { if let Some(n) = a.ops.printers.get(i as usize).cloned() { let _ = repos::set_setting(&a.conn, "printer.name", Some(&n)); } });
+    on!(Pr, on_pick, |a, ui, i: i32| { if let Some(n) = a.ops.printers.get(i as usize).cloned() {
+        let _ = repos::set_setting(&a.conn, "printer.name", Some(&n));
+        if job::is_label_printer(Some(&n)) {
+            let _ = repos::set_setting(&a.conn, "printer.paper", Some("108"));
+            let _ = repos::set_setting(&a.conn, "printer.lang", Some(job::LANG_ZPL));
+            // Label jobs are raw TSPL+ZPL bytes; the system spooler would send them as text.
+            if repos::setting(&a.conn, "printer.mode").as_deref().unwrap_or("system") == "system" {
+                let _ = repos::set_setting(&a.conn, "printer.mode", Some("raw"));
+            }
+        }
+    } });
     on!(Pr, on_refresh, |a, ui| { a.ops.printers = transport::list(); });
     on!(Pr, on_host_edited, |a, ui, h: SharedString| { let _ = repos::set_setting(&a.conn, "printer.host", Some(h.trim()).filter(|s| !s.is_empty())); });
     on!(Pr, on_test, |a, ui| { a.ops.pr_msg = a.test_print(); });

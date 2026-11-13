@@ -107,7 +107,7 @@ pub fn load(c: &Connection, sale_id: &str, es: bool, t: &dyn Fn(&str) -> String)
         rnc: b.as_ref().map(|b| b.rnc.clone()), address: b.as_ref().and_then(|b| b.address.clone()), phone: b.as_ref().and_then(|b| b.phone.clone()),
         kind: s.kind.clone(), ecf_type: s.ecf_type, encf: q.as_ref().and_then(|q| q.encf.clone()), issued_at: issued,
         buyer_rnc: s.buyer_rnc.clone(), buyer_name: s.buyer_name.clone(),
-        lines: repos::sale_lines(c, sale_id)?.into_iter().map(|l| ReceiptLine { qty: money::format_qty(l.qty_milli), desc: l.description, amount: l.net + l.itbis }).collect(),
+        lines: repos::sale_lines(c, sale_id)?.into_iter().map(|l| ReceiptLine { qty: money::format_qty(l.qty_milli), desc: l.description, amount: l.net }).collect(),
         subtotal: s.subtotal, discount: s.discount, itbis: s.itbis, total: s.total + s.tip,
         payments: pays.iter().map(|p| (t(&p.method), p.amount)).collect(), change: pays.iter().filter_map(|p| p.change).sum(),
         qr_url: q.as_ref().and_then(|q| q.qr_url.clone()), security_code: q.as_ref().and_then(|q| q.security_code.clone()), signed_at: q.as_ref().and_then(|q| q.signed_at.clone()),
@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     fn data() -> ReceiptData {
         ReceiptData { biz_name: "Mala Noche No!".into(), rnc: Some("101000001".into()), address: None, phone: None, kind: "SALE".into(), ecf_type: 32, encf: None,
-            issued_at: "10-11-2026 21:00".into(), buyer_rnc: None, buyer_name: None, lines: vec![ReceiptLine { qty: "1".into(), desc: "GP Honey".into(), amount: 35400 }],
+            issued_at: "10-11-2026 21:00".into(), buyer_rnc: None, buyer_name: None, lines: vec![ReceiptLine { qty: "1".into(), desc: "GP Honey".into(), amount: 30000 }],
             subtotal: 30000, discount: 0, itbis: 5400, total: 38400, payments: vec![("Efectivo".into(), 38400)], change: 0, qr_url: None, security_code: None,
             signed_at: None, ecf_state: None, contingency: false, footer: None, tip: 3000 }
     }
@@ -129,8 +129,32 @@ mod tests {
     #[test] fn receipt_shows_propina_line() {
         let txt = preview(&blocks(&data(), 32, true), 32);
         assert!(txt.contains("Propina legal 10%"), "{txt}"); assert!(txt.contains("30.00")); assert!(txt.contains("RD$384.00"));
+        assert!(txt.contains("300.00"), "{txt}");
+        assert!(!txt.contains("354.00"), "{txt}");
         let mut none = data(); none.tip = 0; none.total = 35400;
         assert!(!preview(&blocks(&none, 32, true), 32).contains("Propina"));
+    }
+    /// PropinaTest.receipt_lines_are_net_then_subtotal_itbis_tip_total
+    #[test] fn receipt_lines_are_net_then_subtotal_itbis_tip_total() {
+        let d = ReceiptData { lines: vec![
+            ReceiptLine { qty: "1".into(), desc: "Electric Margarita".into(), amount: 30000 },
+            ReceiptLine { qty: "1".into(), desc: "Piña Colada virgen".into(), amount: 25000 },
+        ], subtotal: 55000, itbis: 9900, tip: 5500, total: 70400, payments: vec![("Efectivo".into(), 70400)], ..data() };
+        let txt = preview(&blocks(&d, 32, true), 32);
+        let pos = |s: &str| txt.find(s).unwrap_or_else(|| panic!("missing {s} in {txt}"));
+        assert!(pos("Electric Margarita") < pos("Piña Colada virgen"));
+        assert!(pos("300.00") < pos("250.00"));
+        assert!(pos("250.00") < pos("Subtotal sin ITBIS"));
+        assert!(pos("Subtotal sin ITBIS") < pos("ITBIS"));
+        assert!(pos("ITBIS") < pos("Propina legal 10%"));
+        assert!(pos("Propina legal 10%") < pos("TOTAL"));
+        assert!(pos("TOTAL") < pos("Efectivo"));
+        assert!(txt.contains("550.00"));
+        assert!(txt.contains("99.00"));
+        assert!(txt.contains("55.00"));
+        assert!(txt.contains("RD$704.00"));
+        assert!(!txt.contains("354.00"), "{txt}");
+        assert!(!txt.contains("295.00"), "{txt}");
     }
     #[test] fn provisional_when_no_encf_and_lines_fit_paper() {
         let txt = preview(&blocks(&data(), 32, true), 32);

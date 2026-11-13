@@ -33,10 +33,10 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("printer_mode_system", "Impresora de la computadora", "Computer printer"),
     ("printer_mode_raw", "Térmica USB (ESC/POS)", "USB thermal (ESC/POS)"),
     ("printer_mode_net", "Térmica en red (IP)", "Network thermal (IP)"),
-    ("printer_help_desktop", "Usa la impresora de la computadora, o una térmica ESC/POS por USB o por la red.", "Use the computer's printer, or an ESC/POS thermal printer over USB or the network."),
+    ("printer_help_desktop", "Usa la impresora de la computadora, una térmica ESC/POS de 58/80 mm por USB o por la red, o una de etiquetas 4\" como la RP425 (USB o red, modo Térmica USB).", "Use the computer's printer, a 58/80 mm ESC/POS thermal over USB or the network, or a 4\" label printer like the RP425 (USB or network, USB thermal mode)."),
     ("printer_mode_system_help", "Imprime por la impresora que tiene instalada la computadora (Windows o Mac).", "Prints through a printer installed on the computer (Windows or Mac)."),
-    ("printer_mode_raw_help", "Manda ESC/POS directo a una térmica USB instalada en la computadora.", "Sends ESC/POS straight to a USB thermal printer installed on the computer."),
-    ("printer_mode_net_help", "Manda ESC/POS a una térmica en la red por el puerto 9100.", "Sends ESC/POS to a network thermal printer on port 9100."),
+    ("printer_mode_raw_help", "Manda los datos directo (ESC/POS o etiquetas TSPL/ZPL) a una térmica USB instalada en la computadora.", "Sends the data straight (ESC/POS or TSPL/ZPL labels) to a USB thermal printer installed on the computer."),
+    ("printer_mode_net_help", "Manda ESC/POS o etiquetas TSPL/ZPL a una térmica en la red por el puerto 9100.", "Sends ESC/POS or TSPL/ZPL labels to a network thermal printer on port 9100."),
     ("printer_ip", "Dirección IP de la impresora", "Printer IP address"),
     ("printer_ip_help", "Ej.: 192.168.1.50 (puerto 9100)", "E.g. 192.168.1.50 (port 9100)"),
     ("refresh", "Buscar otra vez", "Search again"),
@@ -65,6 +65,8 @@ const DESKTOP: &[(&str, &str, &str)] = &[
 ];
 
 const DESKTOP_OVERRIDES: &[(&str, &str, &str)] = &[
+    ("faq_a8", "Instala la impresora en la computadora, elígela en Menú → Impresora y usa Térmica USB (o Red, puerto 9100). Si es una RP425, escoge papel 4\". Cierra cualquier app de Rongta que esté usando el puerto.",
+        "Install the printer on the computer, pick it in Menu → Printer, and use USB thermal (or Network, port 9100). For an RP425, choose 4\" paper. Close any Rongta app that may be holding the port."),
     ("cert_privacy", "La llave privada se guarda en el llavero seguro de la computadora (Administrador de credenciales en Windows, Llavero en Mac). El archivo no se copia a ningún otro lugar.",
         "The private key is stored in the computer's secure keychain (Credential Manager on Windows, Keychain on Mac). The file is not copied anywhere else."),
     ("relay_connect", "Conectar esta computadora", "Connect this computer"),

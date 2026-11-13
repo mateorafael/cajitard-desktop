@@ -96,7 +96,7 @@ export global Tx {
 }
 
 export global Pr {
-    in property <int> paper;        // 58 | 80
+    in property <int> paper;        // 58 | 80 | 108 (4")
     in property <int> mode;         // 0 system, 1 raw usb, 2 network
     in property <[Chip]> printers;
     in-out property <string> host;
@@ -417,7 +417,8 @@ export component PrinterScreen inherits Rectangle {
                 Section { text: T.t("paper"); }
                 HorizontalLayout { spacing: 8px;
                     Seg { text: "58 mm"; on: Pr.paper == 58; clicked => { Pr.set-paper(58); } }
-                    Seg { text: "80 mm"; on: Pr.paper == 80; clicked => { Pr.set-paper(80); } } }
+                    Seg { text: "80 mm"; on: Pr.paper == 80; clicked => { Pr.set-paper(80); } }
+                    Seg { text: "4\""; on: Pr.paper == 108; clicked => { Pr.set-paper(108); } } }
                 Section { text: T.t("logo"); }
                 if Pr.has-logo: HorizontalLayout { alignment: start;
                     Rectangle { width: 260px; height: 120px; background: white; border-radius: 12px; border-width: 1px; border-color: C.line;
