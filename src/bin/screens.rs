@@ -212,6 +212,39 @@ fn main() -> anyhow::Result<()> {
         anyhow::bail!("expected a Frozen item at 300.00 and a Sin alcohol item at 250.00");
     }
 
+    // 50+) Suscripción (no network: the relay's answer is injected into the store, exactly what a real check would save)
+    {
+        use cajitard::sub;
+        let now = cajitard::core::ids::now_ms();
+        let view = |state: &str, period_end: i64, grace: Option<i64>, enforce: bool, pay: bool| serde_json::json!({"state": state, "period_end": period_end, "grace_ends": grace, "enforce": enforce,
+            "payments_available": pay, "can_manage": state == "active", "grace_days": 5, "offline_days": 7,
+            "prices": {"monthly": {"amount_cents": 149000}, "annual": {"amount_cents": 1490000}, "currency": "dop"}}).to_string();
+        let set = |json: String, ok_at: i64| { let mut a = state.borrow_mut(); sub::save_ok(&a.conn, &json, ok_at); a.sub_load(); a.ops.sub.msg = None; a.ops.sub.launch = false; a.ops.sub.busy = false; };
+        let goto = |scr: &str| { let mut a = state.borrow_mut(); a.screen = "pos".into(); a.ops.stack.clear(); if scr != "pos" { a.go(scr); } };
+        pos.invoke_back_to_all(); ui.global::<Rcpt>().invoke_new_sale();
+        let d = sub::DAY;
+        // grace running: "5 DÍAS" (4 days and a half left, a started day counts)
+        set(view("past_due", now - d, Some(now + 4 * d + d / 2), true, true), now);
+        goto("menu"); sync(&state); shot(&window, &out, "desktop-sub-1-menu.png");
+        goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-6-banner-rojo-suscripcion.png");
+        goto("pos"); sync(&state); shot(&window, &out, "desktop-sub-5-banner-rojo-ventas.png");
+        { let mut a = state.borrow_mut(); a.ops.sub.launch = true; } sync(&state); shot(&window, &out, "desktop-sub-7-aviso-al-abrir.png");
+        { let mut a = state.borrow_mut(); a.ops.sub.launch = false; }
+        // never paid (enforcement off)
+        set(view("none", 0, None, false, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-2-suscripcion-sin-pagar.png");
+        set(view("active", now + 20 * d, None, false, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-3-suscripcion-activa.png");
+        set(view("free", 0, None, true, true), now); goto("sub"); sync(&state); shot(&window, &out, "desktop-sub-4-gratis-para-siempre.png");
+        // blocked at 0 days: pressing Cobrar shows the red screen (a new sale), nothing else changes
+        set(view("past_due", now - 6 * d, Some(now - d), true, true), now); goto("pos");
+        let ids: Vec<String> = state.borrow().items.iter().map(|i| i.id.clone()).collect();
+        if let Some(id) = ids.first() { pos.invoke_tap_tile(1, id.clone().into()); }
+        pos.invoke_pay(); sync(&state); shot(&window, &out, "desktop-sub-8-bloqueo-0-dias.png");
+        // paid but the app could not verify for more than 7 days
+        set(view("active", now + 20 * d, None, true, true), now - 8 * d); goto("subblock"); sync(&state); shot(&window, &out, "desktop-sub-9-bloqueo-sin-internet.png");
+        state.borrow_mut().clear_cart(); goto("pos");
+        set(view("free", 0, None, true, true), now); sync(&state);
+    }
+
     // 9) English
     pos.invoke_toggle_lang(); pos.invoke_back_to_all();
     shot(&window, &out, "09-english.png");

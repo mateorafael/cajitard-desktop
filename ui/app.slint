@@ -15,10 +15,11 @@ import { Chip, L2 } from "kit.slint";
 import { Fx, FacturasScreen, InvRowV, Fd, FacturaScreen, Sh, SalesScreen, SaleV } from "facturas.slint";
 import { Cq, CuadreScreen, RefV } from "cuadre.slint";
 import { Rp, ReportesScreen, Kpi, Bar, Share, TopV } from "reportes.slint";
+import { Sb, SubBanner, SubLaunchDialog, SubBlockScreen, SubscriptionScreen } from "sub.slint";
 import { Wz, WzDot, WzRow, WzUrl, DgiiWizardScreen } from "dgii.slint";
 import { Cat, CatalogScreen, CatV, FolderV, Ei, EditItemScreen, Ef, EditFolderScreen, St, SettingsScreen, Tx, TaxesScreen, Pr, PrinterScreen } from "admin.slint";
 
-export { C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
+export { Sb, C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
     Chip, L2, Fx, InvRowV, Fd, Sh, SaleV, Cq, RefV, Rp, Kpi, Bar, Share, TopV, Cat, CatV, FolderV, Ei, Ef, St, Tx, Pr, Wz, WzDot, WzRow, WzUrl }
 
 export global Oa {
@@ -112,6 +113,9 @@ export component AppWindow inherits Window {
     if screen == "taxes": TaxesScreen { }
     if screen == "printer": PrinterScreen { }
     if screen == "dgii": DgiiWizardScreen { }
+    if screen == "sub": SubscriptionScreen { }
+    if screen == "subblock": SubBlockScreen { }
+    if Sb.launch && screen == "pos": SubLaunchDialog { }
     if Oa.open: OpenAmountDialog { }
     if toast != "": Rectangle {
         y: parent.height - self.height - 28px; x: (parent.width - self.width) / 2;

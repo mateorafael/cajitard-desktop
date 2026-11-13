@@ -1,0 +1,193 @@
+// Suscripción: red countdown banner, launch prompt, red block screen and the Suscripción screen.
+// Same copy and rules as the Android app (ui/SubScreens.kt). Strings come from assets/i18n (sub_*).
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+
+export global Sb {
+    // red countdown (sales screen + Suscripción while the 5-day unpaid grace runs)
+    in property <bool> banner;
+    in property <string> banner-days;      // "5 DÍAS" … "1 DÍA"
+    // red prompt once per launch
+    in-out property <bool> launch;
+    // block screen (new sales only)
+    in property <bool> block-offline;
+    in property <string> block-body;
+    // Suscripción screen
+    in property <string> status;
+    in property <int> tone;                // 0 ok · 1 warn · 2 danger · 3 muted
+    in property <string> explain;
+    in property <bool> red;
+    in property <bool> need-rnc;
+    in property <string> business;
+    in property <string> rnc;
+    in property <string> price-month;
+    in property <string> price-year;
+    in property <string> next;
+    in property <bool> free;
+    in property <bool> active;             // paid and renewing: no Subscribe button
+    in property <bool> pay-ok;
+    in property <string> save-text;
+    in property <string> msg;
+    in property <bool> msg-ok;
+    in property <bool> msg-cert;
+    in property <string> checked;
+    in property <bool> busy;
+    in-out property <bool> annual;
+    in-out property <bool> code-open;
+    in-out property <string> code;
+    in-out property <string> rnc-in;
+    in-out property <string> name-in;
+    callback back();
+    callback pay-now();
+    callback subscribe();
+    callback manage();
+    callback redeem();
+    callback refresh();
+    callback save-manual();
+    callback launch-close();
+    callback go-dgii();
+}
+
+export component SubBanner inherits Rectangle {
+    background: C.danger; height: 96px;
+    HorizontalLayout {
+        padding-left: 18px; padding-right: 18px; spacing: 14px;
+        Ico { source: Icons.warning; tint: white; width: 44px; height: 44px; y: (parent.height - self.height) / 2; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1;
+            Text { text: T.t("sub_alert_title"); color: white; font-size: 24px; font-weight: 800; }
+            Text { text: T.t("sub_alert_lose"); color: white; font-size: 18px; font-weight: 700; } }
+        Text { text: Sb.banner-days; color: white; font-size: 42px; font-weight: 900; vertical-alignment: center; }
+        Rectangle { width: 190px; y: (parent.height - self.height) / 2; height: 60px; border-radius: 30px; background: ta.pressed ? #F3D9D6 : white;
+            Text { text: T.t("sub_pay_now"); color: C.danger; font-size: 21px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+            ta := TouchArea { clicked => { Sb.pay-now(); } mouse-cursor: pointer; } }
+    }
+}
+
+export component SubLaunchDialog inherits Rectangle {
+    background: #00000088;
+    TouchArea { }
+    Rectangle { width: min(560px, root.width - 48px); height: lc.preferred-height; background: #FDECEA; border-radius: 28px; border-width: 3px; border-color: C.danger;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000066;
+        lc := VerticalLayout { padding: 28px; spacing: 6px; alignment: center;
+            HorizontalLayout { alignment: center; Ico { source: Icons.warning; tint: C.danger; width: 56px; height: 56px; } }
+            Text { text: T.t("sub_alert_title"); font-size: 30px; font-weight: 800; color: C.danger; horizontal-alignment: center; }
+            Text { text: Sb.banner-days; font-size: 72px; font-weight: 900; color: C.danger; horizontal-alignment: center; }
+            Text { text: T.t("sub_alert_lose"); font-size: 24px; font-weight: 800; color: C.danger; horizontal-alignment: center; wrap: word-wrap; }
+            Rectangle { height: 14px; }
+            Bubble { text: T.t("sub_pay_now"); fill: C.danger; clicked => { Sb.pay-now(); } }
+            HorizontalLayout { alignment: center; Outline { text: T.t("sub_not_now"); fg: C.muted; clicked => { Sb.launch-close(); } } }
+        } }
+}
+
+export component SubBlockScreen inherits Rectangle {
+    background: #FDECEA;
+    VerticalLayout {
+        BackBar { title: T.t("sub_title"); back => { Sb.back(); } }
+        Flickable { vertical-stretch: 1; content-height: max(self.height, bc.preferred-height + 48px);
+            bc := VerticalLayout { x: (parent.width - self.width) / 2; width: min(620px, parent.width - 48px); y: 24px; spacing: 10px; alignment: start;
+                HorizontalLayout { alignment: center; Rectangle { width: 104px; height: 104px; border-radius: 52px; background: C.danger; Ico { source: Icons.lock; tint: white; width: 58px; height: 58px; } } }
+                Rectangle { height: 8px; }
+                Text { visible: Sb.block-offline; height: Sb.block-offline ? self.preferred-height : 0px; text: T.t("sub_blocked_offline_title"); font-size: 30px; font-weight: 800; color: C.danger; horizontal-alignment: center; wrap: word-wrap; }
+                if !Sb.block-offline: Text { text: T.t("sub_alert_title"); font-size: 34px; font-weight: 800; color: C.danger; horizontal-alignment: center; }
+                if !Sb.block-offline: Text { text: Sb.banner-days; font-size: 80px; font-weight: 900; color: C.danger; horizontal-alignment: center; }
+                if !Sb.block-offline: Text { text: T.t("sub_alert_lose"); font-size: 26px; font-weight: 800; color: C.danger; horizontal-alignment: center; wrap: word-wrap; }
+                Para { text: Sb.block-body; font-size: 20px; horizontal-alignment: center; }
+                Rectangle { height: 8px; }
+                if !Sb.block-offline: Bubble { text: T.t("sub_pay_now"); fill: C.danger; icon: Icons.credit-card; has-icon: true; clicked => { Sb.pay-now(); } }
+                if Sb.block-offline: Bubble { text: T.t("sub_check_now"); fill: C.danger; icon: Icons.refresh; has-icon: true; clicked => { Sb.refresh(); } }
+                if Sb.block-offline: Outline { text: T.t("sub_title"); clicked => { Sb.pay-now(); } }
+                Para { text: T.t("sub_keep_safe"); color: C.muted; font-size: 17px; horizontal-alignment: center; }
+            } }
+    }
+}
+
+component InfoRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> second;
+    in property <string> help;
+    Text { text: label; font-size: 16px; color: C.muted; font-weight: 600; }
+    Text { text: value; font-size: 22px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+    if second != "": Text { text: second; font-size: 20px; font-weight: 600; color: C.ink; }
+    if help != "": Text { text: help; font-size: 16px; color: C.muted; wrap: word-wrap; }
+}
+
+component Divider inherits Rectangle { height: 1px; background: C.line; }
+
+component PlanChip inherits Rectangle {
+    in property <string> title;
+    in property <string> price;
+    in property <bool> on;
+    callback clicked();
+    min-height: 84px; border-radius: 18px; background: on ? C.primary-soft : C.paper;
+    border-width: on ? 3px : 1px; border-color: on ? C.primary : C.line;
+    VerticalLayout { alignment: center; padding: 10px;
+        Text { text: title; font-size: 20px; font-weight: 800; color: on ? C.primary-dark : C.ink; horizontal-alignment: center; }
+        Text { text: price; font-size: 17px; color: C.ink; horizontal-alignment: center; } }
+    TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+export component SubscriptionScreen inherits Rectangle {
+    background: C.bg;
+    property <color> tone-color: Sb.tone == 0 ? C.ok : Sb.tone == 1 ? C.warn : Sb.tone == 2 ? C.danger : C.muted;
+    VerticalLayout {
+        BackBar { title: T.t("sub_title"); back => { Sb.back(); } }
+        if Sb.banner: SubBanner { }
+        Flickable { vertical-stretch: 1; content-height: col.preferred-height + 40px;
+            col := VerticalLayout { x: (parent.width - self.width) / 2; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
+                // status
+                Rectangle { background: Sb.red ? #FDECEA : C.paper; border-radius: C.card; border-width: Sb.red ? 2px : 1px; border-color: Sb.red ? C.danger : C.line; height: st.preferred-height + 36px;
+                    st := HorizontalLayout { x: 18px; y: 18px; width: parent.width - 36px; spacing: 16px;
+                        Rectangle { width: 64px; height: 64px; border-radius: 32px; background: tone-color.transparentize(86%);
+                            Ico { source: Sb.free || Sb.active ? Icons.check-circle : Sb.tone == 1 ? Icons.schedule : Icons.warning; tint: tone-color; width: 38px; height: 38px; } }
+                        VerticalLayout { horizontal-stretch: 1; alignment: center;
+                            Text { text: Sb.status; font-size: 27px; font-weight: 800; color: tone-color; wrap: word-wrap; }
+                            Text { text: Sb.explain; font-size: 18px; color: C.ink; wrap: word-wrap; } } } }
+                // who
+                if Sb.need-rnc: Card {
+                    Text { text: T.t("sub_rnc_ask"); font-size: 20px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+                    Field { label: T.t("sub_rnc"); text <=> Sb.rnc-in; numeric: true; help: T.t("sub_rnc_ask_help"); }
+                    Field { label: T.t("sub_name_ask"); text <=> Sb.name-in; help: T.t("sub_name_ask_help"); }
+                    Bubble { text: T.t("save"); enabled: Sb.rnc-in.character-count == 9 || Sb.rnc-in.character-count == 11; clicked => { Sb.save-manual(); } }
+                }
+                if !Sb.need-rnc: Card {
+                    InfoRow { label: T.t("sub_business"); value: Sb.business; }
+                    Divider { }
+                    InfoRow { label: T.t("sub_rnc"); value: Sb.rnc; help: T.t("sub_rnc_help"); }
+                    Divider { }
+                    InfoRow { label: T.t("sub_price"); value: Sb.price-month; second: Sb.price-year; help: T.t("sub_price_help"); }
+                    Divider { }
+                    InfoRow { label: T.t("sub_next"); value: Sb.next; help: T.t("sub_next_help"); }
+                }
+                // actions
+                if !Sb.free && !Sb.need-rnc: Card {
+                    if !Sb.active: HorizontalLayout { spacing: 10px;
+                        PlanChip { title: T.t("sub_plan_month"); price: Sb.price-month; on: !Sb.annual; clicked => { Sb.annual = false; } }
+                        PlanChip { title: T.t("sub_plan_year"); price: Sb.price-year; on: Sb.annual; clicked => { Sb.annual = true; } } }
+                    if !Sb.active && Sb.save-text != "": Text { text: Sb.save-text; font-size: 17px; color: C.ok; font-weight: 600; wrap: word-wrap; }
+                    if !Sb.active: Bubble { text: T.t("sub_btn_subscribe"); icon: Icons.credit-card; has-icon: true; enabled: Sb.pay-ok && !Sb.busy; clicked => { Sb.subscribe(); } }
+                    if !Sb.active && !Sb.pay-ok: Text { text: T.t("sub_soon"); font-size: 19px; font-weight: 700; color: C.warn; wrap: word-wrap; }
+                    if !Sb.active && !Sb.pay-ok: Para { text: T.t("sub_soon_help"); color: C.muted; font-size: 17px; }
+                    if !Sb.active && Sb.pay-ok: Para { text: T.t("sub_pay_hint"); color: C.muted; font-size: 17px; }
+                    Outline { text: T.t("sub_btn_manage"); icon: Icons.settings; has-icon: true; clicked => { Sb.manage(); } }
+                    Para { text: T.t("sub_manage_help"); color: C.muted; font-size: 17px; }
+                }
+                // promo code
+                if !Sb.free && !Sb.need-rnc: Card {
+                    HorizontalLayout { spacing: 10px;
+                        Text { text: T.t("sub_code_have"); font-size: 20px; font-weight: 700; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                        Outline { text: Sb.code-open ? T.t("sub_close") : T.t("sub_code_open"); clicked => { Sb.code-open = !Sb.code-open; } } }
+                    if Sb.code-open: Field { label: T.t("sub_code_label"); text <=> Sb.code; help: T.t("sub_code_help"); }
+                    if Sb.code-open: Bubble { text: T.t("sub_code_use"); enabled: Sb.code.character-count >= 4 && !Sb.busy; clicked => { Sb.redeem(); } }
+                }
+                if Sb.msg != "": Rectangle { background: Sb.msg-ok ? C.primary-soft : C.accent-soft; border-radius: 18px; height: mt.preferred-height + 28px;
+                    mt := VerticalLayout { x: 14px; y: 14px; width: parent.width - 28px; spacing: 8px;
+                        Text { text: Sb.msg; font-size: 18px; color: C.ink; wrap: word-wrap; }
+                        if Sb.msg-cert: HorizontalLayout { alignment: start; Outline { text: T.t("sub_go_dgii"); clicked => { Sb.go-dgii(); } } } } }
+                HorizontalLayout { spacing: 10px;
+                    Text { text: Sb.checked; font-size: 16px; color: C.muted; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                    Outline { text: T.t("sub_refresh"); icon: Icons.refresh; has-icon: true; clicked => { Sb.refresh(); } } }
+                Para { text: T.t("sub_keep_safe"); color: C.muted; font-size: 17px; }
+            } }
+    }
+}

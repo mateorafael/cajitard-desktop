@@ -37,6 +37,8 @@ fn main() -> anyhow::Result<()> {
     let ui = AppWindow::new()?;
     let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file), pick_p12: Rc::new(pick_p12) };
     app::wire(&ui, state.clone(), plat);
+    state.borrow_mut().sub_load();
+    state.borrow_mut().sub_check(false); // launch check (red prompt if the countdown is running)
     state.borrow_mut().start_background(); // e-CF worker + relay (threads with their own DB connection)
     state.borrow_mut().sync(&ui);
     app::check_updates(&state, &ui.as_weak(), false); // silent check at launch

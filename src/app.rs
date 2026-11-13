@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 pub mod dgii;
 pub mod ops;
+pub mod subscr;
 pub use ops::Plat;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -193,6 +194,8 @@ impl App {
 
     // ---------- checkout (CheckoutScreen.kt) ----------
     pub fn start_checkout(&mut self) {
+        // Suscripción: ONLY new sales are ever blocked (red screen). Everything else in the app keeps working.
+        if self.sub_gate().blocked { self.go("subblock"); return; }
         let keep = (self.co.rnc.clone(), self.co.buyer.clone());
         self.co = CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() };
         let _ = keep;
@@ -232,6 +235,7 @@ impl App {
     }
     pub fn can_finish(&self) -> bool { !self.cart.is_empty() && self.rnc_ok() && (self.remaining() == 0 || !self.cash_short()) }
     pub fn finish(&mut self) -> Result<String> {
+        if self.sub_gate().blocked { self.go("subblock"); anyhow::bail!(self.t("sub_blocked_title")); }
         let tot = self.totals();
         let mut all = self.co.payments.clone();
         if self.remaining() > 0 { all.push(self.current_payment()); }
@@ -376,7 +380,7 @@ impl App {
         // Menu
         let mn = ui.global::<Mn>();
         let entries: Vec<MenuEntry> = MENU.iter().map(|(k, _)| MenuEntry { key: ss(k), label: ss(self.t(k)), icon: menu_icon(ui, k),
-            badge: ss(if *k == "dgii_wizard" && pending { self.t("pending_short") } else if *k == "upd_menu" && self.update.is_some() { self.t("upd_new_badge") } else { String::new() }) }).collect();
+            badge: ss(if *k == "dgii_wizard" && pending { self.t("pending_short") } else if *k == "sub_title" && { let g = self.sub_gate(); g.warn || g.blocked } { self.t("sub_badge") } else if *k == "upd_menu" && self.update.is_some() { self.t("upd_new_badge") } else { String::new() }) }).collect();
         mn.set_entries(model(entries));
         mn.set_extra(model(["stock", "ecf_queue", "taxes", "help"].iter().map(|k| MenuEntry { key: ss(k), label: ss(self.t(k)), icon: Image::default(), badge: ss("") }).collect()));
         // About
@@ -388,19 +392,20 @@ impl App {
         oa.set_amt(ss(&self.oa_amt));
         oa.set_amt_text(ss(format!("RD$ {}", if self.oa_amt.is_empty() { "0" } else { &self.oa_amt })));
         oa.set_can_add(amt > 0);
+        self.sync_sub(ui);
         self.sync_ops(ui);
     }
 }
 
-pub const MENU: [(&str, &str); 12] = [("catalog", "edit"), ("cash", "account_balance_wallet"), ("invoices", "receipt_long"), ("received_invoices", "move_to_inbox"),
-    ("sales_history", "history"), ("analytics", "insights"), ("printer", "print"), ("dgii_wizard", "verified_user"), ("settings", "settings"),
+pub const MENU: [(&str, &str); 13] = [("catalog", "edit"), ("cash", "account_balance_wallet"), ("invoices", "receipt_long"), ("received_invoices", "move_to_inbox"),
+    ("sales_history", "history"), ("analytics", "insights"), ("printer", "print"), ("dgii_wizard", "verified_user"), ("sub_title", "credit_card"), ("settings", "settings"),
     ("import_products", "upload_file"), ("upd_menu", "system_update"), ("about", "info")];
 
 fn menu_icon(ui: &AppWindow, k: &str) -> Image {
     let i = ui.global::<Icons>();
     match k {
         "catalog" => i.get_edit(), "cash" => i.get_account_balance_wallet(), "invoices" => i.get_receipt_long(), "received_invoices" => i.get_move_to_inbox(),
-        "sales_history" => i.get_history(), "analytics" => i.get_insights(), "printer" => i.get_print(), "dgii_wizard" => i.get_verified_user(),
+        "sales_history" => i.get_history(), "analytics" => i.get_insights(), "printer" => i.get_print(), "dgii_wizard" => i.get_verified_user(), "sub_title" => i.get_credit_card(),
         "settings" => i.get_settings(), "import_products" => i.get_upload_file(), "upd_menu" => i.get_system_update(), _ => i.get_info(),
     }
 }
@@ -483,6 +488,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         a.sync(ui);
     }))); }
     ops::wire(ui, app.clone(), plat.clone());
+    subscr::wire(ui, app.clone());
     dgii::wire(ui, app.clone(), plat.clone());
     // toast auto-hide
     let t_app = app.clone(); let t_w = w.clone();

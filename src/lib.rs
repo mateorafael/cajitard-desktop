@@ -6,6 +6,7 @@ pub mod export;
 pub mod fmt;
 pub mod i18n;
 pub mod print;
+pub mod sub;
 pub mod update;
 pub mod ui {
     #![allow(clippy::all)]

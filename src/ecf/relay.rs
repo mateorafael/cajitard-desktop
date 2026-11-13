@@ -142,7 +142,7 @@ pub fn urls_to_json(u: &BTreeMap<String, Urls>) -> String {
     Value::Object(u.iter().map(|(k, x)| (k.clone(), json!({"recepcion": x.recepcion, "aprobacionComercial": x.aprobacion_comercial, "autenticacion": x.autenticacion}))).collect()).to_string()
 }
 
-fn http(method: &str, url: &str, body: Option<&str>, token: Option<&str>) -> Result<String> {
+pub fn http(method: &str, url: &str, body: Option<&str>, token: Option<&str>) -> Result<String> {
     if !allowed_url(url) { bail!("relay URL must be https"); }
     let agent = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout(std::time::Duration::from_secs(20)).build();
     let mut r = agent.request(method, url).set("accept", "application/json");

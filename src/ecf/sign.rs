@@ -25,6 +25,9 @@ impl RsaSigner {
     pub fn from_pkcs8(pkcs8_der: &[u8], cert_der: Vec<u8>) -> Result<Self> {
         Ok(Self::new(RsaPrivateKey::from_pkcs8_der(pkcs8_der).map_err(|e| anyhow!("private key: {e}"))?, cert_der))
     }
+    /// Plain SHA256withRSA (PKCS#1 v1.5) over arbitrary bytes. Used to prove RNC ownership to the relay (Suscripción).
+    pub fn sign_raw(&self, msg: &[u8]) -> Vec<u8> { self.key.sign(msg).to_vec() }
+    pub fn cert_der(&self) -> &[u8] { &self.cert_der }
 }
 impl XmlSigner for RsaSigner {
     fn sign(&self, canonical_xml: &str, root_tag: &str) -> Result<Signed> {

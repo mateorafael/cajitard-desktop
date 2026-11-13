@@ -1,5 +1,6 @@
 import { C, T, Icons, Art } from "theme.slint";
 import { Pic, Picture, Logo, Ico, Bubble, Outline } from "widgets.slint";
+import { Sb, SubBanner } from "sub.slint";
 
 export struct Tab { id: string, name: string, art: string, on: bool }
 // kind: 0 folder, 1 product, 2 "agregar aquí", 3 "otro monto"
@@ -374,6 +375,7 @@ export component PosScreen inherits Rectangle {
     property <bool> wide: self.width > 760px;
     VerticalLayout {
         TopBar { }
+        if Sb.banner: SubBanner { }
         if Pos.replacing != "": Rectangle { background: C.accent; height: 76px;
             HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 10px;
                 Text { text: Pos.replacing; font-size: 17px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; }

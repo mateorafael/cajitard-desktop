@@ -55,6 +55,7 @@ pub struct Ops {
     pub ei: Option<ItemDraft>, pub ef: Option<FolderDraft>, pub cat_remove: Option<String>,
     pub pending_item: Option<Option<Item>>, pub pending_folder: bool,
     pub tx_tc: i32, pub pr_msg: String, pub printers: Vec<String>,
+    pub sub: super::subscr::SubState,
 }
 
 fn tone_of(s: InvStatus) -> i32 { match s { InvStatus::Accepted => 3, InvStatus::Pending => 4, InvStatus::Rejected => 2, _ => 1 } }
@@ -682,6 +683,7 @@ pub fn open_menu(a: &mut App, ui: &AppWindow, k: &str) -> bool {
         "sales_history" => a.go("sales"),
         "analytics" => a.go("analytics"),
         "printer" => { a.go("printer"); a.enter_printer(ui); }
+        "sub_title" => { a.go("sub"); a.sub_enter(); }
         "settings" => { a.go("settings"); a.enter_settings(ui); }
         "taxes" => { a.go("taxes"); a.enter_taxes(ui); }
         _ => return false,
