@@ -168,7 +168,7 @@ export component CatalogScreen inherits Rectangle {
             }
         }
     }
-    if Cat.ask-remove: Dialog { title: Cat.remove-title; body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
+    if Cat.ask-remove: Dialog { width: parent.width; height: parent.height; title: Cat.remove-title; body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
         ok => { Cat.do-remove(); } cancel => { Cat.ask-remove = false; } }
 }
 
@@ -246,7 +246,7 @@ export component EditItemScreen inherits Rectangle {
             }
         }
     }
-    if Ei.ask-remove: Dialog { title: T.t("delete_item_q"); body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
+    if Ei.ask-remove: Dialog { width: parent.width; height: parent.height; title: T.t("delete_item_q"); body: T.t("delete_item_explain"); ok-text: T.t("remove"); ok-fill: C.danger;
         ok => { Ei.do-remove(); } cancel => { Ei.ask-remove = false; } }
 }
 
@@ -273,7 +273,7 @@ export component EditFolderScreen inherits Rectangle {
             }
         }
     }
-    if Ef.ask-delete: Dialog { title: Ef.delete-title; body: T.t("delete_folder_explain"); ok-text: T.t("delete_folder"); ok-fill: C.danger;
+    if Ef.ask-delete: Dialog { width: parent.width; height: parent.height; title: Ef.delete-title; body: T.t("delete_folder_explain"); ok-text: T.t("delete_folder"); ok-fill: C.danger;
         ok => { Ef.do-delete(); } cancel => { Ef.ask-delete = false; } }
 }
 

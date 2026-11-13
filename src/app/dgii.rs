@@ -393,7 +393,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     });
     on!(on_set_itbis, |a, ui, v: bool| { a.wz.itbis = v; });
     on!(on_set_path, |a, ui, v: SharedString| { a.wz.path = v.to_string(); });
-    { let p = plat.clone(); on!(on_pick_p12, |a, ui| { if let Some(f) = (p.pick_p12)() { a.wz_pick(&f); } }); }
+    { let p = plat.clone(); on!(on_pick_p12, |a, ui| { (p.pick_p12)(Box::new(move |f| { if let Some(f) = f { post(move |a| a.wz_pick(&f)); } })); }); }
     on!(on_try_pwd, |a, ui| { a.wz_try_pwd(&ui); });
     on!(on_set_type, |a, ui, t: i32| { a.wz.seq_type = t as i64; a.wz.seq_msg.clear(); });
     on!(on_add_range, |a, ui| { a.wz_add_range(&ui); });

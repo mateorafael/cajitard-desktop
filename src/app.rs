@@ -17,7 +17,8 @@ use std::rc::Rc;
 pub mod dgii;
 pub mod ops;
 pub mod subscr;
-pub use ops::Plat;
+pub mod updui;
+pub use ops::{Pick, Plat};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -393,6 +394,7 @@ impl App {
         oa.set_amt_text(ss(format!("RD$ {}", if self.oa_amt.is_empty() { "0" } else { &self.oa_amt })));
         oa.set_can_add(amt > 0);
         self.sync_sub(ui);
+        self.sync_upd(ui);
         self.sync_ops(ui);
     }
 }
@@ -437,7 +439,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pos, on_menu, |a| { a.go("menu"); });
     on!(Pos, on_toggle_lang, |a| { let l = if a.lang == "es" { "en" } else { "es" }; a.set_lang(l); });
     { let w5 = w.clone(); on!(Pos, on_configure, |a| { a.open_wizard(&w5.unwrap(), 0); }); }
-    { let p = pick_zip.clone(); on!(Pos, on_import_products, |a| { import_with(&mut a, &*p); }); }
+    { let p = pick_zip.clone(); on!(Pos, on_import_products, |_a| { import_with(&*p); }); }
     // checkout
     on!(Co, on_back, |a| { a.screen = "pos".into(); });
     on!(Co, on_method_picked, |a, m: SharedString| { a.co.method = m.to_string(); a.co.typing.clear(); a.co.given = None; a.co.quick_sel = -1; });
@@ -460,9 +462,9 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     let app_u = app.clone(); let w_u = w.clone();
     let w4 = w.clone();
     { let p = pick_zip.clone(); on!(Mn, on_open, |a, k: SharedString| {
-        match k.as_str() { "about" => a.go("about"), "dgii_wizard" => a.open_wizard(&w4.unwrap(), 0), "import_products" => { a.home(); import_with(&mut a, &*p); }
+        match k.as_str() { "about" => a.go("about"), "dgii_wizard" => a.open_wizard(&w4.unwrap(), 0), "import_products" => { a.home(); import_with(&*p); }
             "upd_menu" => match a.update.clone() {
-                Some(e) => { crate::update::open_url(&e.url); a.toast = i18n::fmt(&a.t("upd_downloading_desktop"), &[&e.version_name]); }
+                Some(_) => { a.ops.upd.dismissed = false; a.upd_now(); }
                 None => { a.toast = a.t("upd_checking"); check_updates(&app_u, &w_u, true); }
             },
             k => if !ops::open_menu(&mut a, &w4.unwrap(), k) { a.toast = a.t("soon") } }
@@ -481,7 +483,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     { let app = app.clone(); UPDATE_SINK.with(|s| *s.borrow_mut() = Some(Box::new(move |ui: &AppWindow, r, verbose| {
         let mut a = app.borrow_mut();
         match r {
-            Ok(Some(e)) => { a.toast = i18n::fmt(&a.t("upd_available_desktop"), &[&e.version_name]); a.update = Some(e); }
+            Ok(Some(e)) => { if verbose { a.ops.upd.dismissed = false; } a.upd_found(e); }
             Ok(None) => if verbose { a.toast = a.t("upd_uptodate_desktop"); },
             Err(_) => if verbose { a.toast = a.t("upd_offline_desktop"); },
         }
@@ -489,12 +491,16 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     }))); }
     ops::wire(ui, app.clone(), plat.clone());
     subscr::wire(ui, app.clone());
+    updui::wire(ui, app.clone());
     dgii::wire(ui, app.clone(), plat.clone());
+    // about once a day: look for a newer version again (the prompt waits for an empty sales screen)
+    { let (u_app, u_w) = (app.clone(), w.clone()); let daily = Box::leak(Box::new(slint::Timer::default()));
+      daily.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(24 * 3600), move || { check_updates(&u_app, &u_w, false); }); }
     // toast auto-hide
     let t_app = app.clone(); let t_w = w.clone();
     let timer = Box::leak(Box::new(slint::Timer::default()));
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(3500), move || {
-        let mut a = t_app.borrow_mut(); if !a.toast.is_empty() { a.toast.clear(); if let Some(ui) = t_w.upgrade() { ui.set_toast(ss("")); } }
+        let Ok(mut a) = t_app.try_borrow_mut() else { return }; if !a.toast.is_empty() { a.toast.clear(); if let Some(ui) = t_w.upgrade() { ui.set_toast(ss("")); } }
     });
 }
 
@@ -513,9 +519,11 @@ pub fn check_updates(app: &Rc<RefCell<App>>, w: &slint::Weak<AppWindow>, verbose
 type Sink = Box<dyn Fn(&AppWindow, Result<Option<crate::update::Entry>>, bool)>;
 thread_local! { static UPDATE_SINK: RefCell<Option<Sink>> = const { RefCell::new(None) }; }
 
-fn import_with(a: &mut App, pick: &dyn Fn() -> Option<PathBuf>) {
-    let Some(p) = pick() else { return };
-    a.toast = match a.import_zip(&p) {
+fn import_with(pick: &dyn Fn(ops::Pick)) {
+    pick(Box::new(|f| { if let Some(p) = f { dgii::post(move |a| import_apply(a, &p)); } }));
+}
+fn import_apply(a: &mut App, p: &Path) {
+    a.toast = match a.import_zip(p) {
         Ok(r) => i18n::fmt(&a.t("import_done"), &[&(r.added + r.updated).to_string(), &r.folders_total.to_string()])
             + &if r.updated > 0 && r.added == 0 { format!(" {}", a.t("import_no_dupes")) } else { String::new() },
         Err(e) => format!("{}: {e}", a.t("import_failed")),

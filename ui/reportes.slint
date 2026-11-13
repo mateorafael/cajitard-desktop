@@ -192,7 +192,7 @@ export component ReportesScreen inherits Rectangle {
             }
         }
     }
-    if Rp.custom-open: Dialog {
+    if Rp.custom-open: Dialog { width: parent.width; height: parent.height;
         title: T.t("rp_pick"); ok-text: T.t("rp_apply"); w: 520px;
         ok => { Rp.custom-apply(); }
         cancel => { Rp.custom-open = false; }

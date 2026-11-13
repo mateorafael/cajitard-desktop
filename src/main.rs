@@ -46,37 +46,33 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+// Native dialogs (rfd). Async + spawn_local: never block inside a UI callback (macOS re-enters the event loop and the app freezes).
 #[cfg(feature = "desktop")]
-fn pick_zip() -> Option<PathBuf> {
-    rfd::FileDialog::new().set_title("CajitaRD — catálogo .zip").add_filter("Catálogo CajitaRD", &["zip"]).pick_file()
+fn dialog(d: rfd::AsyncFileDialog, cb: app::Pick) { let _ = slint::spawn_local(async move { cb(d.pick_file().await.map(|h| h.path().to_path_buf())); }); }
+#[cfg(feature = "desktop")]
+fn pick_zip(cb: app::Pick) { dialog(rfd::AsyncFileDialog::new().set_title("CajitaRD — catálogo .zip").add_filter("Catálogo CajitaRD", &["zip"]), cb) }
+#[cfg(feature = "desktop")]
+fn pick_p12(cb: app::Pick) { dialog(rfd::AsyncFileDialog::new().set_title("CajitaRD — firma digital (.p12 / .pfx)").add_filter("Certificado", &["p12", "pfx", "P12", "PFX"]), cb) }
+#[cfg(feature = "desktop")]
+fn pick_image(cb: app::Pick) {
+    dialog(rfd::AsyncFileDialog::new().set_title("CajitaRD — foto").add_filter("Fotos", &["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG", "WEBP"]), cb)
 }
-#[cfg(not(feature = "desktop"))]
-fn pick_zip() -> Option<PathBuf> { None }
-
 #[cfg(feature = "desktop")]
-fn pick_p12() -> Option<PathBuf> {
-    rfd::FileDialog::new().set_title("CajitaRD — firma digital (.p12 / .pfx)").add_filter("Certificado", &["p12", "pfx", "P12", "PFX"]).pick_file()
-}
-#[cfg(not(feature = "desktop"))]
-fn pick_p12() -> Option<PathBuf> { None }
-
-#[cfg(feature = "desktop")]
-fn pick_image() -> Option<PathBuf> {
-    rfd::FileDialog::new().set_title("CajitaRD — foto").add_filter("Fotos", &["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG"]).pick_file()
-}
-#[cfg(not(feature = "desktop"))]
-fn pick_image() -> Option<PathBuf> { None }
-
-#[cfg(feature = "desktop")]
-fn save_file(name: &str) -> Option<PathBuf> {
+fn save_file(name: &str, cb: app::Pick) {
     let ext = name.rsplit('.').next().unwrap_or("").to_string();
     let docs = directories::UserDirs::new().and_then(|u| u.document_dir().map(|d| d.to_path_buf()));
-    let mut d = rfd::FileDialog::new().set_title("CajitaRD — guardar").set_file_name(name).add_filter(ext.to_uppercase(), &[ext.as_str()]);
+    let mut d = rfd::AsyncFileDialog::new().set_title("CajitaRD — guardar").set_file_name(name).add_filter(ext.to_uppercase(), &[ext.as_str()]);
     if let Some(p) = docs { d = d.set_directory(p); }
-    d.save_file()
+    let _ = slint::spawn_local(async move { cb(d.save_file().await.map(|h| h.path().to_path_buf())); });
 }
 #[cfg(not(feature = "desktop"))]
-fn save_file(name: &str) -> Option<PathBuf> { Some(std::env::temp_dir().join(name)) }
+fn pick_zip(cb: app::Pick) { cb(None) }
+#[cfg(not(feature = "desktop"))]
+fn pick_p12(cb: app::Pick) { cb(None) }
+#[cfg(not(feature = "desktop"))]
+fn pick_image(cb: app::Pick) { cb(None) }
+#[cfg(not(feature = "desktop"))]
+fn save_file(name: &str, cb: app::Pick) { cb(Some(std::env::temp_dir().join(name))) }
 
 #[cfg(feature = "desktop")]
 fn copy_text(t: &str) { if let Ok(mut c) = arboard::Clipboard::new() { let _ = c.set_text(t.to_string()); } }

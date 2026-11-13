@@ -93,7 +93,7 @@ export component FacturasScreen inherits Rectangle {
             }
         }
     }
-    if Fx.custom-open: Dialog {
+    if Fx.custom-open: Dialog { width: parent.width; height: parent.height;
         title: T.t("inv_p_custom"); ok-text: T.t("rp_apply"); w: 520px;
         ok => { Fx.custom-apply(); }
         cancel => { Fx.custom-open = false; }
@@ -184,9 +184,9 @@ export component FacturaScreen inherits Rectangle {
             }
         }
     }
-    if Fd.ask-void: Dialog { title: T.t("hold_delete_q"); body: Fd.void-body; ok-text: T.t("hold_delete"); ok-fill: C.danger;
+    if Fd.ask-void: Dialog { width: parent.width; height: parent.height; title: T.t("hold_delete_q"); body: Fd.void-body; ok-text: T.t("hold_delete"); ok-fill: C.danger;
         ok => { Fd.ask-void = false; Fd.do-void(); } cancel => { Fd.ask-void = false; } }
-    if Fd.ask-refund: Dialog { title: T.t("refund_confirm"); body: Fd.refund-body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
+    if Fd.ask-refund: Dialog { width: parent.width; height: parent.height; title: T.t("refund_confirm"); body: Fd.refund-body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
         ok => { Fd.ask-refund = false; Fd.do-refund(); } cancel => { Fd.ask-refund = false; } }
 }
 
@@ -224,6 +224,6 @@ export component SalesScreen inherits Rectangle {
             }
         }
     }
-    if Sh.ask: Dialog { title: T.t("refund_confirm"); body: Sh.body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
+    if Sh.ask: Dialog { width: parent.width; height: parent.height; title: T.t("refund_confirm"); body: Sh.body; ok-text: T.t("refund_cash"); ok-fill: C.danger;
         ok => { Sh.ask = false; Sh.do-refund(); } cancel => { Sh.ask = false; } }
 }

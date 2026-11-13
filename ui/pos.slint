@@ -383,7 +383,7 @@ export component PosScreen inherits Rectangle {
         HorizontalLayout {
             vertical-stretch: 1;
             VerticalLayout {
-                horizontal-stretch: 1;
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 if !Pos.catalog-empty: Flickable {
                     height: C.tap + 12px; content-width: tabs.preferred-width + 32px;
                     tabs := HorizontalLayout {
@@ -396,10 +396,11 @@ export component PosScreen inherits Rectangle {
                 if !Pos.catalog-empty: ItemGrid { vertical-stretch: 1; }
                 if Pos.catalog-empty: EmptyCatalog { vertical-stretch: 1; }
             }
-            CartPanel { width: root.width > 1000px ? 400px : 360px; }
+            // docked to the right edge at a fixed width, whatever the window size
+            CartPanel { horizontal-stretch: 0; min-width: root.width > 1000px ? 400px : 360px; max-width: root.width > 1000px ? 400px : 360px; preferred-width: root.width > 1000px ? 400px : 360px; }
         }
     }
-    if Pos.chooser: Rectangle { background: #00000066;
+    if Pos.chooser: Rectangle { background: #00000066; width: parent.width; height: parent.height;
         TouchArea { clicked => { Pos.chooser = false; } }
         Rectangle { width: min(560px, root.width - 48px); height: cc.preferred-height; background: C.paper; border-radius: 28px;
             drop-shadow-blur: 24px; drop-shadow-color: #00000055;

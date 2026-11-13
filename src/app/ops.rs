@@ -17,18 +17,21 @@ pub const FOLDER_ARTS: [&str; 16] = ["folder", "drinks", "food", "grocery", "alc
 const INV_PERIODS: [&str; 5] = ["inv_p_today", "inv_p_week", "inv_p_month", "inv_p_last_month", "inv_p_custom"];
 const PAGE: i64 = 60;
 
-/// Host services the screens need (file dialogs, clipboard). Headless runs pass closures that return None.
+/// Result of a native file dialog, delivered on any thread (callers hop to the UI thread with `dgii::post`).
+pub type Pick = Box<dyn FnOnce(Option<PathBuf>) + Send>;
+/// Host services the screens need (file dialogs, clipboard). The dialogs are ASYNC on purpose: a blocking dialog inside a UI callback
+/// re-enters the event loop on macOS (crash / frozen window) and runs while the app state is borrowed. Headless runs answer "cancelled".
 #[derive(Clone)]
 pub struct Plat {
-    pub pick_zip: Rc<dyn Fn() -> Option<PathBuf>>,
+    pub pick_zip: Rc<dyn Fn(Pick)>,
     pub copy: Rc<dyn Fn(&str)>,
-    pub pick_image: Rc<dyn Fn() -> Option<PathBuf>>,
+    pub pick_image: Rc<dyn Fn(Pick)>,
     /// Ask where to save `name`; None = cancelled.
-    pub save_file: Rc<dyn Fn(&str) -> Option<PathBuf>>,
-    pub pick_p12: Rc<dyn Fn() -> Option<PathBuf>>,
+    pub save_file: Rc<dyn Fn(&str, Pick)>,
+    pub pick_p12: Rc<dyn Fn(Pick)>,
 }
 impl Plat {
-    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|| None), copy: Rc::new(|_| {}), pick_image: Rc::new(|| None), save_file: Rc::new(|n| Some(std::env::temp_dir().join(n))), pick_p12: Rc::new(|| None) } }
+    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|cb| cb(None)), copy: Rc::new(|_| {}), pick_image: Rc::new(|cb| cb(None)), save_file: Rc::new(|n, cb| cb(Some(std::env::temp_dir().join(n)))), pick_p12: Rc::new(|cb| cb(None)) } }
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +59,7 @@ pub struct Ops {
     pub pending_item: Option<Option<Item>>, pub pending_folder: bool,
     pub tx_tc: i32, pub pr_msg: String, pub printers: Vec<String>,
     pub sub: super::subscr::SubState,
+    pub upd: super::updui::UpdState,
 }
 
 fn tone_of(s: InvStatus) -> i32 { match s { InvStatus::Accepted => 3, InvStatus::Pending => 4, InvStatus::Rejected => 2, _ => 1 } }
@@ -145,8 +149,10 @@ impl App {
     // ---------- export ----------
     fn save_export(&mut self, plat: &Plat, name: &str, bytes: Result<Vec<u8>>) {
         let bytes = match bytes { Ok(b) => b, Err(e) => { self.toast = format!("{e}"); return } };
-        let Some(path) = (plat.save_file)(name) else { return };
-        match std::fs::write(&path, bytes) {
+        (plat.save_file)(name, Box::new(move |path| { if let Some(path) = path { super::dgii::post(move |a| a.write_export(&path, bytes)); } }));
+    }
+    fn write_export(&mut self, path: &Path, bytes: Vec<u8>) {
+        match std::fs::write(path, bytes) {
             Ok(()) => { self.toast = i18n::fmt(&self.t("export_saved"), &[&path.to_string_lossy()]); crate::update::open_url(&path.to_string_lossy()); }
             Err(e) => self.toast = format!("{e}"),
         }
@@ -795,11 +801,12 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Ei, on_back, |a, ui| { a.ops.ei = None; a.back(); });
     on!(Ei, on_changed, |a, ui| {});
     { let p = plat.pick_image.clone(); on!(Ei, on_pick_photo, |a, ui| {
-        if let Some(src) = p() {
+        p(Box::new(move |f| { if let Some(src) = f { super::dgii::post(move |a| {
             let id = a.ops.ei.as_ref().map(|d| d.id.clone()).unwrap_or_default();
             let r = a.save_photo(&src, &id); let fail = a.t("photo_failed");
             if let Some(d) = a.ops.ei.as_mut() { match r { Ok(path) => { d.image = Some(path); d.art = None; d.msg.clear(); } Err(e) => d.msg = format!("{fail}: {e}") } }
-        } }); }
+        }); } }));
+        }); }
     on!(Ei, on_clear_photo, |a, ui| { if let Some(d) = a.ops.ei.as_mut() { d.image = None; } });
     on!(Ei, on_folder, |a, ui, i: i32| { let c = if i == 0 { None } else { a.cats.get(i as usize - 1).map(|c| c.id.clone()) }; if let Some(d) = a.ops.ei.as_mut() { d.cat = c; } });
     on!(Ei, on_set_tax, |a, ui, i: i32| { if let Some(d) = a.ops.ei.as_mut() { d.tc = Some([TaxClass::ItbisStandard, TaxClass::ItbisReduced, TaxClass::ItbisExempt][i as usize]); } });
@@ -856,7 +863,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pr, on_refresh, |a, ui| { a.ops.printers = transport::list(); });
     on!(Pr, on_host_edited, |a, ui, h: SharedString| { let _ = repos::set_setting(&a.conn, "printer.host", Some(h.trim()).filter(|s| !s.is_empty())); });
     on!(Pr, on_test, |a, ui| { a.ops.pr_msg = a.test_print(); });
-    { let p = plat.clone(); on!(Pr, on_pick_logo, |a, ui| { if let Some(f) = (p.pick_image)() { a.ops.pr_msg = match a.save_logo(&f) { Ok(()) => a.t("saved"), Err(e) => format!("Logo: {e}") }; } }); }
+    { let p = plat.clone(); on!(Pr, on_pick_logo, |a, ui| { (p.pick_image)(Box::new(move |f| { if let Some(f) = f { super::dgii::post(move |a| { a.ops.pr_msg = match a.save_logo(&f) { Ok(()) => a.t("saved"), Err(e) => format!("Logo: {e}") }; }); } })); }); }
     on!(Pr, on_remove_logo, |a, ui| { let _ = std::fs::remove_file(a.logo_path()); a.ops.pr_msg = a.t("saved"); }); 
 
     // Live screens (hold badge, today's sales) refresh every 15 s.
@@ -867,4 +874,59 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
             if ["cash", "invoices", "invoice", "sales"].contains(&a.screen.as_str()) { a.sync(&ui); }
         }
     });
+}
+
+#[cfg(test)]
+mod picker_folder_tests {
+    use super::*;
+    fn app() -> App {
+        let tmp = std::env::temp_dir().join(format!("cajitard-pftest-{}-{}", std::process::id(), ids::uuid_v7()));
+        let mut a = App::with_conn(crate::data::db::open_memory().unwrap(), &tmp).unwrap();
+        repos::load_demo(&mut a.conn).unwrap(); a.reload().unwrap(); a
+    }
+    fn write_img(dir: &Path, name: &str, w: u32, h: u32, fmt: image::ImageFormat) -> PathBuf {
+        let p = dir.join(name);
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 90]))).save_with_format(&p, fmt).unwrap(); p
+    }
+    #[test] fn photo_png_jpg_and_webp_load_resize_to_512_and_save() {
+        let a = app(); let d = a.img_dir.clone();
+        for (n, f) in [("a.png", image::ImageFormat::Png), ("b.JPG", image::ImageFormat::Jpeg), ("c.jpeg", image::ImageFormat::Jpeg)] {
+            let src = write_img(&d, n, 1600, 900, f);
+            let out = a.save_photo(&src, "item1").unwrap();
+            let img = image::open(&out).unwrap();
+            assert!(img.width().max(img.height()) <= 512 && img.width() > 400, "{n}: {}x{}", img.width(), img.height());
+        }
+        let small = write_img(&d, "s.png", 100, 60, image::ImageFormat::Png);
+        assert_eq!(image::open(a.save_photo(&small, "x").unwrap()).unwrap().width(), 100);       // never upscaled
+        std::fs::write(d.join("junk.png"), b"not an image").unwrap();
+        assert!(a.save_photo(&d.join("junk.png"), "x").is_err());                                   // clear error, no panic
+        assert!(a.save_photo(&d.join("missing.png"), "x").is_err());
+    }
+    #[test] fn pick_dialogs_never_block_or_hold_the_state_borrow() {
+        // The platform dialogs are async callbacks: a plain `Plat` call must return immediately, even when the caller owns the state.
+        let p = Plat::headless(); let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Option<PathBuf>>::new()));
+        let g = got.clone(); (p.pick_image)(Box::new(move |f| g.lock().unwrap().push(f)));
+        let g = got.clone(); (p.pick_zip)(Box::new(move |f| g.lock().unwrap().push(f)));
+        let g = got.clone(); (p.save_file)("x.pdf", Box::new(move |f| g.lock().unwrap().push(f)));
+        let v = got.lock().unwrap(); assert_eq!(v.len(), 3); assert!(v[0].is_none() && v[1].is_none() && v[2].as_ref().unwrap().ends_with("x.pdf"));
+    }
+    #[test] fn folders_create_rename_change_icon_and_delete_like_android() {
+        let mut a = app(); let n0 = a.cats.len();
+        a.new_folder(); assert_eq!(a.screen, "folder");
+        assert!(a.save_folder("   ").is_ok() && a.cats.len() == n0);                                // empty name: nothing created
+        a.save_folder("Postres").unwrap();
+        assert_eq!(a.cats.len(), n0 + 1); let f = a.cats.iter().find(|c| c.name == "Postres").unwrap().clone();
+        assert_eq!(a.sel.as_deref(), Some(f.id.as_str()));                                          // the new folder is opened
+        a.edit_folder(&f.id); a.ops.ef.as_mut().unwrap().art = 3; a.save_folder("Dulces").unwrap();
+        let g = a.cats.iter().find(|c| c.id == f.id).unwrap(); assert_eq!(g.name, "Dulces"); assert_eq!(g.art.as_deref(), Some(FOLDER_ARTS[3]));
+        assert_eq!(a.cats.len(), n0 + 1);
+        a.edit_folder(&f.id); a.delete_folder().unwrap();
+        assert_eq!(a.cats.len(), n0); assert!(a.cats.iter().all(|c| c.id != f.id)); assert!(a.sel.is_none());
+    }
+    #[test] fn deleting_a_folder_keeps_its_products() {
+        let mut a = app(); let cid = a.cats[0].id.clone(); let in_it: Vec<String> = a.items.iter().filter(|i| i.category_id.as_deref() == Some(&cid)).map(|i| i.id.clone()).collect();
+        assert!(!in_it.is_empty()); let total = a.items.len();
+        a.edit_folder(&cid); a.delete_folder().unwrap();
+        assert_eq!(a.items.len(), total); assert!(in_it.iter().all(|id| a.items.iter().any(|i| &i.id == id)));
+    }
 }

@@ -61,6 +61,14 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("upd_downloading_desktop", "Descargando la versión %s en tu navegador. Ábrela para instalar.", "Downloading version %s in your browser. Open it to install."),
     ("upd_uptodate_desktop", "Ya tienes la última versión.", "You have the latest version."),
     ("upd_offline_desktop", "No se pudo buscar. Revisa el internet.", "Couldn't check. Check the internet connection."),
+    ("upd_new_title", "Hay una nueva versión", "There is a new version"),
+    ("upd_new_body", "CajitaRD %s ya está lista. Tus ventas y productos se quedan como están. CajitaRD se cierra y se abre sola cuando termine.", "CajitaRD %s is ready. Your sales and products stay as they are. CajitaRD closes and reopens by itself when it finishes."),
+    ("upd_now", "Actualizar ahora", "Update now"),
+    ("upd_dl_desktop", "Descargando… %s", "Downloading… %s"),
+    ("upd_installing_desktop", "Listo. Instalando: CajitaRD se abrirá sola en un momento.", "Done. Installing: CajitaRD will reopen by itself in a moment."),
+    ("upd_err_dl_desktop", "No se pudo bajar la actualización. Revisa el internet e inténtalo otra vez.", "Couldn't download the update. Check the internet and try again."),
+    ("upd_err_verify_desktop", "El archivo bajado no pasó la revisión de seguridad y se borró. No se instaló nada.", "The downloaded file failed the security check and was deleted. Nothing was installed."),
+    ("upd_err_install_desktop", "No se pudo instalar la actualización. Tu app sigue igual; inténtalo otra vez.", "Couldn't install the update. Your app is unchanged; try again."),
     ("import_running", "Importando productos…", "Importing products…"),
 ];
 

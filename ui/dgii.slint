@@ -316,7 +316,7 @@ export component DgiiWizardScreen inherits Rectangle {
         }
     }
     if Wz.help-open: Rectangle {
-        background: #00000066;
+        background: #00000066; width: parent.width; height: parent.height;
         TouchArea { clicked => { Wz.help-open = false; } }
         Rectangle { width: min(640px, root.width - 48px); height: min(hc.preferred-height, root.height - 64px); background: C.paper; border-radius: 28px;
             drop-shadow-blur: 24px; drop-shadow-color: #00000055;

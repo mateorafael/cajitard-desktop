@@ -18,10 +18,11 @@ impl Platform for Headless {
     fn duration_since_start(&self) -> Duration { CLOCK.with(|c| c.get()) }
 }
 
-const W: u32 = 1280;
-const H: u32 = 800;
+thread_local! { static SIZE: (u32, u32) = (std::env::var("SCREENS_W").ok().and_then(|v| v.parse().ok()).unwrap_or(1280), std::env::var("SCREENS_H").ok().and_then(|v| v.parse().ok()).unwrap_or(800)); }
+fn wh() -> (u32, u32) { SIZE.with(|s| *s) }
 
 fn shot(window: &MinimalSoftwareWindow, out: &Path, name: &str) {
+    #[allow(non_snake_case)] let (W, H) = wh();
     // let every animation finish
     for _ in 0..4 { CLOCK.with(|c| c.set(c.get() + Duration::from_secs(1))); slint::platform::update_timers_and_animations(); }
     window.request_redraw();
@@ -41,7 +42,7 @@ fn main() -> anyhow::Result<()> {
     let zip = args.get(2).cloned();
     std::fs::create_dir_all(&out)?;
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    window.set_size(PhysicalSize::new(W, H));
+    window.set_size(PhysicalSize::new(wh().0, wh().1));
     slint::platform::set_platform(Box::new(Headless { window: window.clone() })).unwrap();
 
     let tmp = std::env::temp_dir().join(format!("cajitard-screens-{}", std::process::id()));
@@ -248,6 +249,29 @@ fn main() -> anyhow::Result<()> {
         state.borrow_mut().clear_cart(); goto("pos");
         set(view("free", 0, None, true, true), now); sync(&state);
     }
+
+    // 60) in-app update prompt (a newer version is known, empty sales screen)
+    { { let mut a = state.borrow_mut(); a.screen = "pos".into(); a.ops.stack.clear(); a.upd_found(cajitard::update::Entry { version_name: "0.5.3".into(), url: "https://example.invalid/x.dmg".into(), sha256: "0".repeat(64), size: 1, notes: String::new() }); }
+      sync(&state); shot(&window, &out, "desktop-update-1-nueva-version.png");
+      { let mut a = state.borrow_mut(); a.upd_later(); } sync(&state); }
+
+    // 61) folders end to end through the real UI callbacks: "+" chooser -> new folder -> name -> create -> rename -> delete; and the photo picker callback
+    { { let mut a = state.borrow_mut(); a.screen = "pos".into(); a.ops.stack.clear(); a.sel = None; a.ops.sub.busy = false; }
+      sync(&state); shot(&window, &out, "folder-1-pos.png");
+      let n0 = state.borrow().cats.len();
+      pos.invoke_add_new(); assert!(pos.get_chooser(), "chooser must open"); shot(&window, &out, "folder-2-elegir.png");
+      pos.set_chooser(false); pos.invoke_new_folder(); assert_eq!(state.borrow().screen, "folder");
+      let ef = ui.global::<Ef>(); ef.set_name("Postres".into()); shot(&window, &out, "folder-3-nueva.png");
+      ef.invoke_save(); assert_eq!(state.borrow().cats.len(), n0 + 1, "folder created"); assert_eq!(state.borrow().screen, "pos"); shot(&window, &out, "folder-4-creada.png");
+      pos.invoke_edit_folder(); assert_eq!(state.borrow().screen, "folder"); assert_eq!(ef.get_name().as_str(), "Postres"); ef.set_name("Dulces".into()); ef.invoke_set_art(2); ef.invoke_save();
+      assert!(state.borrow().cats.iter().any(|c| c.name == "Dulces"), "folder renamed"); shot(&window, &out, "folder-5-renombrada.png");
+      pos.invoke_edit_folder(); ef.set_ask_delete(true); shot(&window, &out, "folder-6-borrar.png"); ef.invoke_do_delete();
+      assert_eq!(state.borrow().cats.len(), n0, "folder deleted"); assert_eq!(state.borrow().screen, "pos"); shot(&window, &out, "folder-7-borrada.png");
+      // photo picker: a callback that answers with a real file ends in a saved, resized jpg on the product
+      let src = tmp.join("foto-grande.png"); image::RgbImage::from_fn(1600, 1000, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 80])).save(&src).unwrap();
+      let id = state.borrow().items[0].id.clone(); cat.invoke_edit(id.into()); assert_eq!(state.borrow().screen, "item");
+      { let a = state.borrow(); let r = a.save_photo(&src, "t").unwrap(); drop(a); state.borrow_mut().ops.ei.as_mut().unwrap().image = Some(r); }
+      sync(&state); shot(&window, &out, "foto-1-producto-con-foto.png"); ui.global::<Ei>().invoke_back(); sync(&state); }
 
     // 9) English
     pos.invoke_toggle_lang(); pos.invoke_back_to_all();

@@ -1,0 +1,30 @@
+// "Hay una nueva versión": simple prompt for the in-app update (download -> sha256 check -> install -> restart).
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, Para } from "widgets.slint";
+
+export global Up {
+    in property <bool> show;
+    in property <bool> busy;
+    in property <string> body;
+    in property <string> status;     // download progress / installing
+    in property <string> error;
+    callback now();
+    callback later();
+}
+
+export component UpdateDialog inherits Rectangle {
+    background: #00000088;
+    TouchArea { }
+    Rectangle { width: min(560px, root.width - 48px); height: uc.preferred-height; background: C.paper; border-radius: 28px;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000066;
+        uc := VerticalLayout { padding: 28px; spacing: 10px; alignment: center;
+            HorizontalLayout { alignment: center; Rectangle { width: 72px; height: 72px; border-radius: 36px; background: C.primary-soft; Ico { source: Icons.system-update; tint: C.primary; width: 40px; height: 40px; } } }
+            Text { text: T.t("upd_new_title"); font-size: 28px; font-weight: 800; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
+            Para { text: Up.body; horizontal-alignment: center; }
+            if Up.status != "": Text { text: Up.status; font-size: 18px; font-weight: 700; color: C.primary-dark; horizontal-alignment: center; wrap: word-wrap; }
+            if Up.error != "": Text { text: Up.error; font-size: 17px; font-weight: 600; color: C.danger; horizontal-alignment: center; wrap: word-wrap; }
+            Rectangle { height: 8px; }
+            if !Up.busy: Bubble { text: T.t("upd_now"); clicked => { Up.now(); } }
+            if !Up.busy: HorizontalLayout { alignment: center; Outline { text: T.t("upd_later"); fg: C.muted; clicked => { Up.later(); } } }
+        } }
+}
