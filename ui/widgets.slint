@@ -63,6 +63,22 @@ export component Bubble inherits Rectangle {
 }
 
 // Outlined pill button (OutlineBubble).
+// Material TextButton: no border, primary label (+ optional icon), hover tint.
+export component TextBtn inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <color> fg: C.primary;
+    in property <length> font-size: 18px;
+    callback clicked();
+    min-height: C.tap; width: tbl.preferred-width; border-radius: self.height / 2;
+    background: tba.has-hover ? fg.transparentize(92%) : transparent;
+    tba := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    tbl := HorizontalLayout { padding-left: 12px; padding-right: 12px; spacing: 6px;
+        if has-icon: Ico { source: icon; tint: fg; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: fg; font-size: root.font-size; font-weight: 600; vertical-alignment: center; } }
+}
+
 export component Outline inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -105,9 +121,10 @@ export component BackBar inherits Rectangle {
     background: C.paper;
     drop-shadow-blur: 4px; drop-shadow-color: #0000001a; drop-shadow-offset-y: 1px;
     HorizontalLayout {
-        padding-left: 8px; padding-right: 16px; spacing: 8px; alignment: start;
+        // Android BackBar: title takes the free width (weight 1), actions sit at the right end
+        padding-left: 8px; padding-right: 16px; spacing: 8px;
         RoundIcon { icon: Icons.arrow-back; y: (parent.height - self.height) / 2; clicked => { root.back(); } }
-        Text { text: root.title; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
+        Text { text: root.title; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         @children
     }
 }

@@ -376,6 +376,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         }};
     }
     on!(on_back, |a, ui| { a.wz_back(); });
+    on!(on_help, |a, ui| { a.go("help"); });
     on!(on_jump, |a, ui, k: i32| { a.wz.i = (k.max(0) as usize).min(STEPS.len() - 1); });
     on!(on_next, |a, ui| { a.wz_next(&ui); });
     on!(on_changed, |a, ui| {

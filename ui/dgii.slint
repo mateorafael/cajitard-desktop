@@ -9,6 +9,7 @@ export struct WzRow { title: string, done: bool }
 export struct WzUrl { label: string, value: string }
 
 export global Wz {
+    callback help();
     in property <int> step;
     in property <string> key: "hola";
     in property <color> tint: #0F6E66;
@@ -178,11 +179,13 @@ component Warn inherits Para { color: C.warn; font-size: 18px; }
 export component DgiiWizardScreen inherits Rectangle {
     background: C.bg;
     VerticalLayout {
-        BackBar { title: T.t("dgii_wizard"); back => { Wz.back(); } }
+        BackBar { title: T.t("dgii_wizard"); back => { Wz.back(); }
+            Outline { y: (parent.height - self.height) / 2; text: "?"; clicked => { Wz.help(); } } }
         Progress { }
         Flickable { vertical-stretch: 1;
-            HorizontalLayout { alignment: center; padding-left: 24px; padding-right: 24px;
-            VerticalLayout { width: min(820px, root.width - 48px); padding-top: 12px; padding-bottom: 32px; spacing: 10px; alignment: start;
+            // Android: full-width column, 24dp side padding
+            HorizontalLayout { padding-left: 24px; padding-right: 24px;
+            VerticalLayout { horizontal-stretch: 1; padding-top: 12px; padding-bottom: 32px; spacing: 10px; alignment: start;
                 StepPicture { }
                 Text { text: T.t("wz_" + Wz.key + "_t"); font-size: 30px; font-weight: 800; color: C.ink; wrap: word-wrap; }
                 Text { text: T.t("wz_" + Wz.key + "_a"); font-size: 20px; color: C.muted; wrap: word-wrap; }

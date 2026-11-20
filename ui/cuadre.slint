@@ -77,19 +77,22 @@ component StepCard inherits Rectangle {
     }
 }
 
+// Android CuadreScreen.MoneyInput: OutlinedTextField, label inside (floats onto the border), "RD$ " prefix only once floated, 34sp
 component MoneyInput inherits Rectangle {
     in property <string> label;
     in-out property <string> text;
     callback edited(string);
     callback accepted();
-    height: 96px;
-    VerticalLayout { spacing: 4px;
-        Text { text: root.label; font-size: 16px; color: inp.has-focus ? C.primary : C.muted; font-weight: 600; }
-        Rectangle { height: 72px; border-radius: 20px; background: C.paper; border-width: inp.has-focus ? 2px : 1px; border-color: inp.has-focus ? C.primary : #D5D9D1;
-            HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 6px;
-                Text { text: "RD$"; font-size: 28px; font-weight: 700; color: C.muted; vertical-alignment: center; }
-                inp := TextInput { text <=> root.text; font-size: 32px; color: C.ink; vertical-alignment: center; single-line: true; input-type: decimal;
-                    edited => { root.edited(self.text); } accepted => { root.accepted(); } } } } }
+    property <bool> floated: inp.has-focus || root.text != "";
+    height: 92px;
+    Rectangle { y: 8px; height: 84px; border-radius: 20px; background: C.paper; border-width: inp.has-focus ? 2px : 1px; border-color: inp.has-focus ? C.primary : #D5D9D1;
+        HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 0px;
+            if floated: Text { text: "RD$ "; font-size: 30px; font-weight: 700; color: C.muted; vertical-alignment: center; }
+            inp := TextInput { text <=> root.text; font-size: 34px; font-weight: 800; color: C.ink; vertical-alignment: center; single-line: true; input-type: decimal;
+                edited => { root.edited(self.text); } accepted => { root.accepted(); } } }
+        Rectangle { x: 12px; y: floated ? -self.height / 2 : (parent.height - self.height) / 2;
+            width: min(ml.preferred-width + 8px, parent.width - 24px); height: ml.preferred-height; background: floated ? C.paper : transparent;
+            ml := Text { x: 4px; width: parent.width - 8px; text: root.label; font-size: floated ? 13px : 17px; color: inp.has-focus ? C.primary : C.muted; overflow: elide; } } }
 }
 
 export component CuadreScreen inherits Rectangle {

@@ -1,7 +1,7 @@
 // Suscripción: red countdown banner, launch prompt, red block screen and the Suscripción screen.
 // Same copy and rules as the Android app (ui/SubScreens.kt). Strings come from assets/i18n (sub_*).
 import { C, T, Icons } from "theme.slint";
-import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { Ico, Bubble, Outline, TextBtn, BackBar, Card, Para, Field } from "widgets.slint";
 
 export struct SubInvV { id: string, number: string, date: string, period: string, amount: string }
 
@@ -44,7 +44,7 @@ export global Sb {
     callback open-invoices();
     callback inv-back();
     callback open-invoice(string);
-    in-out property <bool> code-open;
+    in-out property <bool> code-open: true;   // Android 0.9.18: the code card starts open
     in-out property <string> code;
     in-out property <string> rnc-in;
     in-out property <string> name-in;
@@ -136,7 +136,7 @@ export component SubscriptionScreen inherits Rectangle {
         BackBar { title: T.t("sub_title"); back => { Sb.back(); } }
         if Sb.banner: SubBanner { }
         Flickable { vertical-stretch: 1; content-height: col.preferred-height + 40px;
-            col := VerticalLayout { x: (parent.width - self.width) / 2; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
+            col := VerticalLayout { x: 16px; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
                 // status
                 Rectangle { background: Sb.red ? #FDECEA : C.paper; border-radius: C.card; border-width: Sb.red ? 2px : 1px; border-color: Sb.red ? C.danger : C.line; height: st.preferred-height + 36px;
                     st := HorizontalLayout { x: 18px; y: 18px; width: parent.width - 36px; spacing: 16px;
@@ -196,7 +196,7 @@ export component SubscriptionScreen inherits Rectangle {
                         if Sb.msg-cert: HorizontalLayout { alignment: start; Outline { text: T.t("sub_go_dgii"); clicked => { Sb.go-dgii(); } } } } }
                 HorizontalLayout { spacing: 10px;
                     Text { text: Sb.checked; font-size: 16px; color: C.muted; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-                    Outline { text: T.t("sub_refresh"); icon: Icons.refresh; has-icon: true; clicked => { Sb.refresh(); } } }
+                    TextBtn { text: T.t("sub_refresh"); icon: Icons.refresh; has-icon: true; clicked => { Sb.refresh(); } } }
                 Para { text: T.t("sub_keep_safe"); color: C.muted; font-size: 17px; }
             } }
     }
@@ -234,7 +234,7 @@ export component SubWizardScreen inherits Rectangle {
     VerticalLayout {
         BackBar { title: T.t("sub_title"); back => { Sb.wz-back(); } }
         Flickable { vertical-stretch: 1; content-height: wc.preferred-height + 40px;
-            wc := VerticalLayout { x: (parent.width - self.width) / 2; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
+            wc := VerticalLayout { x: 16px; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
                 Text { text: Sb.wz-step-text; font-size: 17px; color: C.muted; font-weight: 600; }
                 HorizontalLayout { spacing: 8px;
                     for i in [1, 2, 3]: Rectangle { horizontal-stretch: 1; height: 8px; border-radius: 4px; background: i <= Sb.wz-step ? C.primary : C.line; } }
