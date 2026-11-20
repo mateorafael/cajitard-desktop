@@ -64,15 +64,15 @@ component VoucherPicture inherits Rectangle {
     background: #FFFEF7; border-radius: 6px; border-width: 1px; border-color: #CCC8B8; drop-shadow-blur: 4px; drop-shadow-color: #00000022;
     min-height: vp.preferred-height;
     vp := VerticalLayout { padding: 14px; spacing: 2px; alignment: start;
-        Text { text: "COLMADO EJEMPLO"; font-family: "monospace"; font-weight: 700; font-size: 15px; horizontal-alignment: center; color: C.ink; }
-        Text { text: "VENTA  ·  VISA ****4321"; font-family: "monospace"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
-        Text { text: "MONTO RD$ 1,180.00"; font-family: "monospace"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "COLMADO EJEMPLO"; font-weight: 700; font-size: 15px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "VENTA  ·  VISA ****4321"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "MONTO RD$ 1,180.00"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
         Rectangle { height: 6px; }
         HorizontalLayout { alignment: center; Rectangle { background: #FFE066; border-radius: 4px; width: r1.preferred-width + 16px; height: r1.preferred-height + 4px;
-            r1 := Text { text: "REF: 001234"; font-family: "monospace"; font-weight: 700; font-size: 16px; color: C.ink; } } }
+            r1 := Text { text: "REF: 001234"; font-weight: 700; font-size: 16px; color: C.ink; } } }
         HorizontalLayout { alignment: center; padding-top: 4px; Rectangle { background: #FFE066; border-radius: 4px; width: r2.preferred-width + 16px; height: r2.preferred-height + 4px;
-            r2 := Text { text: "APROBACIÓN: 845210"; font-family: "monospace"; font-weight: 700; font-size: 16px; color: C.ink; } } }
-        Text { text: "- - - - - - - - - - - -"; font-family: "monospace"; font-size: 13px; color: gray; horizontal-alignment: center; }
+            r2 := Text { text: "APROBACIÓN: 845210"; font-weight: 700; font-size: 16px; color: C.ink; } } }
+        Text { text: "- - - - - - - - - - - -"; font-size: 13px; color: gray; horizontal-alignment: center; }
     }
 }
 
