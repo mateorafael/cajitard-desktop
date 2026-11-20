@@ -164,6 +164,7 @@ fn x03(e: &mut Env) -> Result<(), String> {
     co.set_pay_ref("AB12-3".into()); co.invoke_ref_edited("AB12-3".into());
     let src = ui_src("checkout.slint");
     for k in ["ref_card_label", "ref_optional", "ref_card_hint", "what_is_this", "ref_card_title", "ref_card_body"] { ensure!(src.contains(k), "checkout.slint lacks {k}"); }
+    ensure!(!src.contains("\"monospace\""), "generic monospace drops accents (APROBACIÓN) on macOS");
     ensure!(t("ref_card_label") == "Número del voucher" && t("ref_optional") == "Referencia (opcional)" && t("what_is_this") == "¿Qué es esto?", "labels");
     co.set_ref_help(true); e.shot("x03-voucher-ayuda"); co.set_ref_help(false);
     co.set_split_amt("20".into()); co.invoke_split(); e.sync();
