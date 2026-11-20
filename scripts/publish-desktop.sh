@@ -9,6 +9,7 @@ REPO=mateorafael/cajitard-desktop
 WORKER=${WORKER:-/workspace/cajitard-relay/worker}
 BASE=https://cajitard-relay.cajitard.workers.dev
 OUT="$WORKER/public/app/desktop"
+GUIDE=${GUIDE:-/workspace/listo-pos/app/app/src/main/assets/guia-listo-pos.pdf}   # same illustrated guide as the APK (read-only source)
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 gh release download "$TAG" -R "$REPO" -D "$TMP" -p '*setup.exe' -p '*.dmg' -p '*portable.zip'
 WIN=$(ls "$TMP"/*setup.exe | head -1); MAC=$(ls "$TMP"/*.dmg 2>/dev/null | head -1 || true)
@@ -39,6 +40,8 @@ keep |= {n.replace("-setup.exe", "-portable.zip") for n in keep if n.endswith("-
 for n in os.listdir(sys.argv[2]):
     if n not in keep: os.remove(os.path.join(sys.argv[2], n))
 PY
+# "Ayuda con configuración" opens $BASE/app/guia-cajitard.pdf: publish the APK's guide next to the installers
+cp "$GUIDE" "$WORKER/public/app/guia-cajitard.pdf"
 [ -x "$WORKER/node_modules/.bin/wrangler" ] || (cd "$WORKER" && npm ci --no-audit --no-fund >/dev/null)
 (cd "$WORKER" && npx wrangler deploy >/dev/null)
 sleep 3
@@ -48,4 +51,6 @@ for f in "$WIN" $MAC; do
   GOT=$(curl -fsS "$BASE/app/desktop/$(basename "$f")" | sha256sum | cut -d' ' -f1); [ "$GOT" = "$S" ] || { echo "sha en vivo no coincide: $(basename "$f")"; exit 1; }
   echo "OK $BASE/app/desktop/$(basename "$f") $S"
 done
+G=$(sha256sum "$GUIDE" | cut -d' ' -f1); [ "$(curl -fsS "$BASE/app/guia-cajitard.pdf" | sha256sum | cut -d' ' -f1)" = "$G" ] || { echo "guía en vivo no coincide"; exit 1; }
+echo "OK $BASE/app/guia-cajitard.pdf $G"
 curl -fsS "$BASE/app/latest.json" | grep -q '"versionName"' && echo "latest.json (Android) intacto"

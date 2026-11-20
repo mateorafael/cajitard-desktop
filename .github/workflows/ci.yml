@@ -45,6 +45,17 @@ jobs:
         run: |
           $p = Start-Process target\release\cajitard.exe -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
           if ($p.ExitCode -ne 0) { exit 1 }
+      - name: QA A/B/C — C (Windows) logic tests + on-screen checks
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force qa-windows | Out-Null
+          cargo test --release --no-default-features --lib 2>&1 | Tee-Object -FilePath qa-windows\tests.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo run --release --no-default-features --bin qa_ui -- qa-windows 2>&1 | Tee-Object -FilePath qa-windows\qa_ui-stdout.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: qa-windows, path: qa-windows/*, retention-days: 30 }
       - name: Installer (NSIS)
         shell: pwsh
         run: |
@@ -73,6 +84,15 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --bin cajitard --target x86_64-apple-darwin
           lipo -create -output CajitaRD target/aarch64-apple-darwin/release/cajitard target/x86_64-apple-darwin/release/cajitard
           ./CajitaRD --self-test
+      - name: QA A/B/C — B (Mac) logic tests + on-screen checks
+        run: |
+          mkdir -p qa-mac
+          set -o pipefail
+          cargo test --release --no-default-features --lib 2>&1 | tee qa-mac/tests.txt
+          cargo run --release --no-default-features --bin qa_ui -- qa-mac 2>&1 | tee qa-mac/qa_ui-stdout.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: qa-mac, path: qa-mac/*, retention-days: 30 }
       - name: App bundle + dmg (ad-hoc signed, not notarized)
         run: |
           V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -94,7 +114,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with: { name: windows, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: dist }
       - run: cd dist && sha256sum * | tee SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with: { files: "dist/*" }
