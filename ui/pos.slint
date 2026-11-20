@@ -1,5 +1,6 @@
 import { C, T, Icons, Art } from "theme.slint";
 import { Pic, Picture, Logo, Ico, Bubble, Outline, Card } from "widgets.slint";
+import { Switch } from "kit.slint";
 import { Sb, SubBanner } from "sub.slint";
 
 export struct Tab { id: string, name: string, art: string, on: bool }
@@ -19,12 +20,13 @@ export global Pos {
     in property <[CartRow]> cart;
     in property <int> cart-count;
     in property <string> discount-text;
-    in property <bool> show-subtotal;
     in property <string> subtotal-text;
-    in property <string> itbis-label;
+    // sale-level toggles: ITBIS 18% / ITBIS 16% (canasta básica, never with 18%) / Propina legal 10%
+    in property <bool> itbis-on: true;
     in property <string> itbis-text;
-    in property <bool> tip-visible;
-    in property <bool> tip-waived;
+    in property <bool> itbis16-on;
+    in property <string> itbis16-text;
+    in property <bool> tip-on;
     in property <string> tip-text;
     in property <string> total-text: "RD$0.00";
     in property <string> pay-text;
@@ -39,6 +41,8 @@ export global Pos {
     callback add-new();
     callback clear-cart();
     callback toggle-tip();
+    callback toggle-itbis();
+    callback toggle-itbis16();
     callback pay();
     callback menu();
     callback toggle-lang();
@@ -47,10 +51,26 @@ export global Pos {
     in property <string> replacing;
     in-out property <bool> chooser;
     callback cancel-edit();
-    callback load-demo();
     callback new-item();
     callback new-folder();
     callback edit-folder();
+}
+
+// Android PosScreen.ToggleLine: switch, label (bold when on), "+RD$x" or RD$0.00 muted when off. The whole row toggles.
+component ToggleLine inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <string> amount;
+    callback toggled();
+    min-height: 52px; border-radius: 14px;
+    background: ta.has-hover ? C.chip.transparentize(40%) : transparent;
+    ta := TouchArea { clicked => { root.toggled(); } mouse-cursor: pointer; }
+    HorizontalLayout {
+        spacing: 10px;
+        Switch { on: root.on; width: 52px; height: 32px; y: (parent.height - self.height) / 2; toggled => { root.toggled(); } }
+        Text { text: root.label; font-size: 17px; color: root.on ? C.ink : C.muted; font-weight: root.on ? 600 : 400; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+        Text { text: root.amount; font-size: 17px; color: root.on ? C.ink : C.muted; font-weight: 800; vertical-alignment: center; }
+    }
 }
 
 component TopBar inherits Rectangle {
@@ -60,20 +80,22 @@ component TopBar inherits Rectangle {
         padding-left: 16px; padding-right: 16px; spacing: 8px;
         Logo { size: 52px; y: (parent.height - self.height) / 2; }
         Rectangle { horizontal-stretch: 1; }
+        // Android Theme.Banner: pill, accent dot, ink text, white "Configurar" chip in warn color
         if Pos.setup-pending: Rectangle {
-            y: (parent.height - self.height) / 2; height: 60px; border-radius: 18px; background: C.accent-soft;
+            y: (parent.height - self.height) / 2; height: 56px; border-radius: 28px; background: C.accent-soft;
+            border-width: 1px; border-color: #F5D7A8;
             width: bl.preferred-width;
             bl := HorizontalLayout {
-                padding-left: 14px; padding-right: 6px; spacing: 10px;
-                Ico { source: Icons.warning; tint: C.warn; y: (parent.height - self.height) / 2; }
-                Text { text: T.t("banner_pending"); color: C.warn; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+                padding-left: 12px; padding-right: 6px; spacing: 10px;
+                Rectangle { width: 10px; height: 10px; border-radius: 5px; background: C.accent; y: (parent.height - self.height) / 2; }
+                Text { text: T.t("banner_pending"); color: C.ink; font-size: 16px; font-weight: 500; vertical-alignment: center; }
                 Rectangle {
-                    y: 8px; height: 44px; border-radius: 14px; width: cf.preferred-width + 28px;
-                    background: cta.has-hover ? C.accent.darker(8%) : C.accent;
-                    cf := Text { text: T.t("configure"); color: C.ink; font-size: 16px; font-weight: 700; }
-                    cta := TouchArea { clicked => { Pos.configure(); } mouse-cursor: pointer; }
+                    y: (parent.height - self.height) / 2; height: 38px; border-radius: 19px; width: cf.preferred-width + 28px;
+                    background: cta.has-hover ? C.chip : C.paper;
+                    cf := Text { text: T.t("configure"); color: C.warn; font-size: 16px; font-weight: 700; }
                 }
             }
+            cta := TouchArea { clicked => { Pos.configure(); } mouse-cursor: pointer; }
         }
         Rectangle {
             y: (parent.height - self.height) / 2; height: 60px; width: ll.preferred-width; border-radius: 18px;
@@ -130,7 +152,7 @@ component PlusButton inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
-component FolderTile inherits Rectangle {
+export component FolderTile inherits Rectangle {
     in property <Tile> tile;
     callback clicked();
     property <length> body-h: self.height - 14px;
@@ -162,6 +184,20 @@ component FolderTile inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
+// Android AddHereTile: PrimarySoft card, 2dp primary border, primary circle with white "+", bold PrimaryDark label, aspect .92
+component AddHereTile inherits Rectangle {
+    in property <Tile> tile;
+    callback clicked();
+    border-radius: C.card; background: ta.has-hover ? C.primary-soft.darker(4%) : C.primary-soft; border-width: 2px; border-color: C.primary;
+    VerticalLayout { padding: 14px; spacing: 12px; alignment: center;
+        HorizontalLayout { alignment: center;
+            Rectangle { width: 72px; height: 72px; border-radius: 36px; background: C.primary;
+                Ico { source: Icons.add; tint: white; width: 44px; height: 44px; } } }
+        Text { text: tile.name; font-size: 19px; font-weight: 700; color: C.primary-dark; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
 component ProductTile inherits Rectangle {
     in property <Tile> tile;
     callback clicked();
@@ -170,9 +206,10 @@ component ProductTile inherits Rectangle {
         border-radius: C.card; background: C.paper; clip: true;
         drop-shadow-blur: 4px; drop-shadow-color: #0000001f; drop-shadow-offset-y: 1px;
         if tile.kind == 1: Picture { y: 0; height: parent.width / 1.18; pic: tile.pic; border-top-left-radius: C.card; border-top-right-radius: C.card; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-        if tile.kind == 3 || tile.kind == 2: Rectangle {
-            y: 0; height: parent.width / 1.18; background: tile.kind == 3 ? C.accent-soft : C.primary-soft;
-            Ico { source: tile.kind == 3 ? Icons.edit : Icons.add; tint: tile.kind == 3 ? C.warn : C.primary; width: 56px; height: 56px; }
+        // Android AddPictureTile: AccentSoft -> #FFE2B8 gradient, warn "+" at 42%
+        if tile.kind == 3: Rectangle {
+            y: 0; height: parent.width / 1.18; background: @linear-gradient(135deg, C.accent-soft 0%, #FFE2B8 100%);
+            Ico { source: Icons.add; tint: C.warn; width: min(parent.width, parent.height) * 0.42; height: self.width; }
         }
         VerticalLayout {
             y: parent.width / 1.18; height: parent.height - self.y;
@@ -181,7 +218,7 @@ component ProductTile inherits Rectangle {
             Text { text: tile.sub; font-size: 21px; font-weight: 800; color: tile.kind == 3 ? C.warn : C.primary; overflow: elide; }
         }
         if ta.has-hover: Rectangle { background: ta.pressed ? #0000000f : #0000000a; }
-        Rectangle { border-radius: C.card; border-width: sel ? 3px : 1px; border-color: sel ? C.primary : C.line; }
+        Rectangle { border-radius: C.card; border-width: sel || tile.kind == 3 ? (sel ? 3px : 2px) : 1px; border-color: sel ? C.primary : tile.kind == 3 ? #F5D7A8 : C.line; }
     }
     if sel: Rectangle {
         x: parent.width - 46px - 10px; y: 10px; width: 46px; height: 46px; border-radius: 23px; background: C.accent;
@@ -204,7 +241,7 @@ component ItemGrid inherits Rectangle {
         if Pos.folder-open: Rectangle {
             x: pad; y: pad; height: 80px; width: root.width - 2 * pad;
             HorizontalLayout {
-                spacing: 16px; alignment: start;
+                spacing: 16px;
                 Rectangle {
                     border-radius: 20px; background: bta.has-hover ? #F8FAF7 : C.paper; border-width: 1px; border-color: C.line; width: bl.preferred-width;
                     drop-shadow-blur: 2px; drop-shadow-color: #00000014;
@@ -214,8 +251,16 @@ component ItemGrid inherits Rectangle {
                     bta := TouchArea { clicked => { Pos.back-to-all(); } mouse-cursor: pointer; }
                 }
                 Ico { source: Art.icon(Pos.folder-art); tint: C.primary; width: 34px; height: 34px; y: (parent.height - self.height) / 2; }
-                Text { text: Pos.folder-name; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
-                Outline { y: (parent.height - self.height) / 2; text: T.t("edit"); icon: Icons.edit; has-icon: true; clicked => { Pos.edit-folder(); } }
+                Text { text: Pos.folder-name; font-size: 26px; font-weight: 800; color: C.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                // Android: TextButton, muted Edit icon + "Cambiar"
+                Rectangle {
+                    y: (parent.height - self.height) / 2; height: C.tap; width: efl.preferred-width; border-radius: C.tap / 2;
+                    background: efa.has-hover ? C.chip : transparent;
+                    efl := HorizontalLayout { padding-left: 12px; padding-right: 12px; spacing: 6px;
+                        Ico { source: Icons.edit; tint: C.muted; y: (parent.height - self.height) / 2; }
+                        Text { text: T.t("edit_folder"); font-size: 17px; color: C.muted; vertical-alignment: center; } }
+                    efa := TouchArea { clicked => { Pos.edit-folder(); } mouse-cursor: pointer; }
+                }
             }
         }
         for t[i] in Pos.tiles: Rectangle {
@@ -223,7 +268,8 @@ component ItemGrid inherits Rectangle {
             y: pad + head + floor(i / cols) * (th + gap);
             width: tw; height: th;
             if t.kind == 0: FolderTile { tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
-            if t.kind != 0: ProductTile { y: 14px; height: th - 14px; tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
+            if t.kind == 2: AddHereTile { y: 14px; height: tw / 0.92; tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
+            if t.kind == 1 || t.kind == 3: ProductTile { y: 14px; height: th - 14px; tile: t; clicked => { Pos.tap-tile(t.kind, t.id); } }
         }
     }
 }
@@ -243,7 +289,6 @@ component EmptyCatalog inherits Rectangle {
                 Bubble { min-h: 96px; text: T.t("add_first"); icon: Icons.photo-camera; has-icon: true; clicked => { Pos.new-item(); } }
                 Bubble { min-h: 96px; text: T.t("add_first_folder"); icon: Icons.create-new-folder; has-icon: true; fill: C.accent; text-color: C.ink; clicked => { Pos.new-folder(); } }
                 Text { text: T.t("folder_explain"); font-size: 16px; color: C.muted; wrap: word-wrap; }
-                Outline { text: T.t("load_demo"); icon: Icons.auto-awesome; has-icon: true; clicked => { Pos.load-demo(); } }
             } }
     }
 }
@@ -326,33 +371,16 @@ component CartPanel inherits Rectangle {
             padding: 16px; spacing: 4px; vertical-stretch: 0;
             Rectangle { height: 1px; background: C.line; }
             Rectangle { height: 8px; }
+            // Prices are without ITBIS; the toggles add 18% or 16% ITBIS (never both) and 10% propina on top, right away.
             if Pos.discount-text != "": HorizontalLayout {
                 Text { text: T.t("discount"); font-size: 17px; color: C.ok; horizontal-stretch: 1; }
                 Text { text: Pos.discount-text; font-size: 17px; color: C.ok; font-weight: 800; } }
-            if Pos.show-subtotal: HorizontalLayout {
+            HorizontalLayout {
                 Text { text: T.t("cart_subtotal"); font-size: 17px; color: C.muted; horizontal-stretch: 1; }
                 Text { text: Pos.subtotal-text; font-size: 17px; color: C.ink; font-weight: 800; } }
-            if Pos.show-subtotal: HorizontalLayout {
-                Text { text: Pos.itbis-label; font-size: 17px; color: C.muted; horizontal-stretch: 1; }
-                Text { text: Pos.itbis-text; font-size: 17px; color: C.ink; font-weight: 800; } }
-            if Pos.tip-visible: VerticalLayout {
-                spacing: 4px; padding-bottom: 4px;
-                HorizontalLayout { spacing: 6px;
-                    Ico { source: Icons.volunteer-activism; tint: Pos.tip-waived ? C.muted : C.warn; width: 20px; height: 20px; y: (parent.height - self.height) / 2; }
-                    Text { text: T.t(Pos.tip-waived ? "tip_waived_line" : "tip_line"); font-size: 17px; color: Pos.tip-waived ? C.muted : C.ink; horizontal-stretch: 1; }
-                    Text { text: Pos.tip-text; font-size: 17px; color: Pos.tip-waived ? C.muted : C.ink; font-weight: 800; } }
-                HorizontalLayout { alignment: start;
-                    Rectangle {
-                        height: 40px; width: tl.preferred-width; border-radius: 10px;
-                        background: Pos.tip-waived ? C.primary-soft : tta.has-hover ? C.chip : C.paper;
-                        border-width: Pos.tip-waived ? 0px : 1px; border-color: #C9CEC6;
-                        tl := HorizontalLayout { padding-left: 10px; padding-right: 14px; spacing: 6px;
-                            Ico { source: Pos.tip-waived ? Icons.replay : Icons.takeout-dining; tint: Pos.tip-waived ? C.primary-dark : C.muted; width: 18px; height: 18px; y: (parent.height - self.height) / 2; }
-                            Text { text: T.t(Pos.tip-waived ? "tip_restore" : "tip_waive"); font-size: 15px; color: Pos.tip-waived ? C.primary-dark : C.ink; vertical-alignment: center; } }
-                        tta := TouchArea { clicked => { Pos.toggle-tip(); } mouse-cursor: pointer; }
-                    } }
-                if Pos.tip-waived: Text { text: T.t("tip_waived_hint"); font-size: 13px; color: C.muted; wrap: word-wrap; }
-            }
+            ToggleLine { label: T.t("toggle_itbis"); on: Pos.itbis-on; amount: Pos.itbis-text; toggled => { Pos.toggle-itbis(); } }
+            ToggleLine { label: T.t("toggle_itbis16"); on: Pos.itbis16-on; amount: Pos.itbis16-text; toggled => { Pos.toggle-itbis16(); } }
+            ToggleLine { label: T.t("toggle_tip"); on: Pos.tip-on; amount: Pos.tip-text; toggled => { Pos.toggle-tip(); } }
             HorizontalLayout {
                 Text { text: T.t("total"); font-size: 19px; color: C.muted; horizontal-stretch: 1; vertical-alignment: center; }
                 Text { text: Pos.total-text; font-size: 30px; font-weight: 800; color: C.ink; } }
@@ -393,7 +421,8 @@ export component PosScreen inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 if !Pos.catalog-empty: Flickable {
-                    height: C.tap + 12px; content-width: tabs.preferred-width + 32px;
+                    // few tabs: never let the row's width limit the grid (the cart stays docked to the right edge)
+                    height: C.tap + 12px; content-width: tabs.preferred-width + 32px; min-width: 0px; max-width: 100000px; horizontal-stretch: 1;
                     tabs := HorizontalLayout {
                         x: 16px; y: 12px; spacing: 10px; height: C.tap;
                         CatTab { label: T.t("all"); icon: Icons.apps; on: Pos.all-on; clicked => { Pos.select-all(); } }

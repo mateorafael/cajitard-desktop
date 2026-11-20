@@ -18,6 +18,8 @@ pub struct SubState {
     pub launch: bool,
     pub launch_checked: bool,
     pub annual: bool,
+    /// The wizard's "Pagar con HandyPay": once the HandyPay page opens, go back to Suscripción (it refreshes on return).
+    pub wz_back_on_open: bool,
     /// RNC + name typed next to the promo code before any RNC was saved: saved only when the code works.
     pub pending_manual: Option<(String, String)>,
     /// Opens a URL in the browser (None = the OS default). Tests capture it.
@@ -178,7 +180,7 @@ impl App {
             (SubJob::Status { force }, Err(e)) => { sub::save_try(&self.conn, now); if *force { self.ops.sub.msg = Some(sub::err_key(&e).into()); } }
             (SubJob::Redeem(_), Ok(j)) => { if sub::SubView::parse(&j).is_some() { if let Some((r, n)) = self.ops.sub.pending_manual.take() { sub::save_manual(&self.conn, &r, &n); } sub::save_ok(&self.conn, &j, now); self.ops.sub.msg = Some("sub_code_ok".into()); } else { self.ops.sub.msg = Some("sub_err_generic".into()); } }
             (SubJob::Checkout(_) | SubJob::Portal, Ok(url)) => {
-                if sub::url_ok(&url) { self.ops.sub.pay_pending = true; self.ops.sub.pay_pending_since = now; match &self.ops.sub.opener { Some(f) => f(&url), None => crate::update::open_url(&url) } } else { self.ops.sub.msg = Some("sub_err_generic".into()); }
+                if sub::url_ok(&url) { if std::mem::take(&mut self.ops.sub.wz_back_on_open) && self.screen == "sub_wizard" { self.back(); } self.ops.sub.pay_pending = true; self.ops.sub.pay_pending_since = now; match &self.ops.sub.opener { Some(f) => f(&url), None => crate::update::open_url(&url) } } else { self.ops.sub.msg = Some("sub_err_generic".into()); }
             }
             (SubJob::Invoices, Ok(j)) => match sub::parse_invoices(&j) {
                 Some(rows) => { let _ = repos::set_setting(&self.conn, INV_CACHE, Some(&j)); self.ops.sub.invoices = rows; }
@@ -214,18 +216,20 @@ impl App {
             Show::Overdue => (self.t("sub_status_overdue"), 2),
         };
         sb.set_status(ss(chip)); sb.set_tone(tone);
-        sb.set_explain(ss(self.t(match show { Show::Active => "sub_explain_active", Show::Until => "sub_explain_until", Show::Free => "sub_explain_free", Show::None => "sub_explain_none", Show::Overdue => "sub_explain_overdue", Show::Unknown => "sub_explain_unknown" })));
-        sb.set_red(red);
         let (rnc, name) = sub::identity(&self.conn);
         let rnc = rnc.or_else(|| v.and_then(|v| v.rnc.clone()));
+        sb.set_explain(ss(self.t(match show { Show::Active => "sub_explain_active", Show::Until => "sub_explain_until", Show::Free => "sub_explain_free", Show::None => "sub_explain_none", Show::Overdue => "sub_explain_overdue",
+            Show::Unknown => if rnc.is_none() { "sub_explain_no_rnc" } else { "sub_explain_unknown" } })));
+        sb.set_red(red);
         sb.set_need_rnc(rnc.is_none());
         sb.set_business(ss(name.or_else(|| v.and_then(|v| v.name.clone())).unwrap_or_else(|| "—".into())));
         sb.set_rnc(ss(rnc.unwrap_or_default()));
-        let (monthly, annual) = (v.map(|v| v.monthly_cents).filter(|c| *c > 0).unwrap_or(100_000), v.map(|v| v.annual_cents).filter(|c| *c > 0).unwrap_or(1_000_000));
+        // monthly plan only (no annual option, same as Android)
+        let monthly = v.map(|v| v.monthly_cents).filter(|c| *c > 0).unwrap_or(100_000);
         sb.set_price_month(ss(i18n::fmt(&self.t("sub_price_month"), &[&money::format_rd(monthly)])));
-        sb.set_price_year(ss(i18n::fmt(&self.t("sub_price_year"), &[&money::format_rd(annual)])));
-        let saved = monthly * 12 - annual;
-        sb.set_save_text(ss(if saved > 0 { i18n::fmt(&self.t("sub_price_save"), &[&money::format_rd(saved)]) } else { String::new() }));
+        sb.set_wz_pay_known(v.is_some());
+        sb.set_wz_step_text(ss(i18n::fmt(&self.t("sub_wz_step"), &[&sb.get_wz_step().to_string(), "3"])));
+        sb.set_wz_rnc_locked(ss(sub::dgii_rnc(&self.conn).unwrap_or_default()));
         sb.set_next(ss(match (show, v.and_then(|v| v.period_end)) { (Show::Free, _) => self.t("sub_next_free"), (Show::Active | Show::Until, Some(p)) => sub_date(&self.lang, p), _ => "—".into() }));
         sb.set_free(show == Show::Free); sb.set_active(show == Show::Active);
         sb.set_pay_ok(v.is_some_and(|v| v.payments_available));
@@ -237,7 +241,6 @@ impl App {
             period: ss(i18n::fmt(&self.t("sub_inv_period"), &[&sub_date_short(&self.lang, i.period_start), &sub_date_short(&self.lang, i.period_end)])), amount: ss(money::format_rd(i.amount_cents)) }).collect();
         sb.set_invoices(slint::ModelRc::new(slint::VecModel::from(rows)));
         sb.set_inv_empty(st.invoices.is_empty() && !st.busy);
-        sb.set_annual(st.annual);
     }
 }
 
@@ -264,7 +267,32 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     }); }
     on!(on_pay_now, |a, ui| { a.go("sub"); a.sub_enter(); });
     on!(on_launch_close, |a, ui| { a.ops.sub.launch = false; });
-    on!(on_subscribe, |a, ui| { let annual = ui.global::<Sb>().get_annual(); a.ops.sub.annual = annual; a.sub_run(SubJob::Checkout(annual)); });
+    on!(on_subscribe, |a, ui| { a.ops.sub.annual = false; a.sub_run(SubJob::Checkout(false)); });
+    // "Suscribirse" step by step (SubWizardScreen): 1 lo que vas a pagar · 2 tu negocio y RNC · 3 pagar con HandyPay
+    on!(on_start, |a, ui| {
+        let sb = ui.global::<Sb>(); a.ops.sub.msg = None;
+        let (rnc, name) = sub::identity(&a.conn);
+        sb.set_wz_step(1);
+        sb.set_wz_rnc(ss(sub::dgii_rnc(&a.conn).or(rnc).unwrap_or_default()));
+        sb.set_wz_name(ss(name.unwrap_or_default()));
+        a.go("sub_wizard");
+    });
+    on!(on_wz_back, |a, ui| { let sb = ui.global::<Sb>(); a.ops.sub.msg = None; if sb.get_wz_step() > 1 { sb.set_wz_step(sb.get_wz_step() - 1); } else { a.back(); } });
+    on!(on_wz_next, |a, ui| {
+        let sb = ui.global::<Sb>();
+        if sb.get_wz_step() == 1 { sb.set_wz_step(2); }
+        else if sb.get_wz_step() == 2 {
+            // With a DGII setup the RNC is that one (the relay checks the subscription against the RNC of the certificate).
+            let rnc: String = sub::dgii_rnc(&a.conn).unwrap_or_else(|| sb.get_wz_rnc().chars().filter(|c| c.is_ascii_digit()).take(11).collect());
+            if !sub::valid_rnc(&rnc) { a.ops.sub.msg = Some("sub_err_rnc".into()); } else {
+                let name = sb.get_wz_name().trim().to_string();
+                let (ir, inn) = sub::identity(&a.conn);
+                if ir.as_deref() != Some(rnc.as_str()) || inn.as_deref().unwrap_or("") != name { sub::save_manual(&a.conn, &rnc, &name); a.ops.sub.msg = None; a.sub_check(true); }
+                sb.set_wz_rnc(ss(rnc)); sb.set_wz_step(3);
+            }
+        }
+    });
+    on!(on_wz_pay, |a, ui| { a.ops.sub.annual = false; a.ops.sub.wz_back_on_open = true; a.sub_run(SubJob::Checkout(false)); });
     on!(on_manage, |a, ui| {
         let v = a.ops.sub.snap.view.clone();
         match v { Some(v) if v.payments_available && v.can_manage => a.sub_run(SubJob::Portal), Some(v) if !v.payments_available => a.ops.sub.msg = Some("sub_soon".into()), _ => a.ops.sub.msg = Some("sub_err_nomanage".into()) }

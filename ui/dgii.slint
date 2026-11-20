@@ -95,7 +95,6 @@ export global Wz {
     callback jump(int);
     callback next();
     callback changed();
-    callback demo(bool);
     callback set-itbis(bool);
     callback set-path(string);
     callback pick-p12();
@@ -197,12 +196,7 @@ export component DgiiWizardScreen inherits Rectangle {
                 // ---- 1 hola ----
                 if Wz.key == "hola": VerticalLayout { spacing: 10px;
                     Para { text: T.t("wiz_pos_works"); color: C.muted; }
-                    Bubble { text: T.t("wz_start"); fill: C.ok; icon: Icons.arrow-forward; has-icon: true; clicked => { Wz.next(); } }
-                    Section { text: T.t("demo_mode"); }
-                    Para { text: T.t("demo_mode_help"); color: C.muted; }
-                    HorizontalLayout { spacing: 8px; alignment: start;
-                        Outline { text: T.t("demo_on"); clicked => { Wz.demo(true); } }
-                        Outline { text: T.t("demo_off"); clicked => { Wz.demo(false); } } } }
+                    Bubble { text: T.t("wz_start"); fill: C.ok; icon: Icons.arrow-forward; has-icon: true; clicked => { Wz.next(); } } }
                 // ---- 2 nombre ----
                 if Wz.key == "nombre": VerticalLayout { spacing: 10px;
                     Field { label: T.t("legal_name"); help: T.t("legal_name_help"); error: Wz.legal-err; text <=> Wz.legal; font-size: 26px; edited => { Wz.changed(); } }

@@ -152,6 +152,24 @@ pub fn hold_minutes(c: &Connection) -> i64 { setting(c, HOLD_KEY).and_then(|v| v
 /// Atomic checkout. Idempotent: the same key returns the existing sale id.
 pub fn checkout(c: &mut Connection, req: &CheckoutRequest) -> Result<String> {
     let tx = c.transaction()?;
+    let id = checkout_in(&tx, req)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+/// "Editar": the corrected sale replaces the old one (deleted, number voided, or credit note) in ONE transaction.
+/// If the old one reached the DGII while the cashier was editing, nothing is charged (None): it would be the same sale twice.
+pub fn checkout_replacing(c: &mut Connection, req: &CheckoutRequest, old_sale_id: &str) -> Result<Option<String>> {
+    let tx = c.transaction()?;
+    if !super::sales::correctable(&tx, old_sale_id)? { return Ok(None); }
+    let id = checkout_in(&tx, req)?;
+    super::sales::void_in_window_in(&tx, old_sale_id, &format!("edit-{id}"))?;
+    tx.commit()?;
+    Ok(Some(id))
+}
+
+/// Body of [checkout] inside the caller's transaction.
+pub fn checkout_in(tx: &Connection, req: &CheckoutRequest) -> Result<String> {
     if let Some(id) = tx.query_row("SELECT id FROM sales WHERE idempotency_key=?", [req.idempotency_key], |r| r.get::<_, String>(0)).optional()? { return Ok(id); }
     let t = req.totals;
     let paid: i64 = req.payments.iter().map(|p| p.amount_minor).sum();
@@ -175,7 +193,6 @@ pub fn checkout(c: &mut Connection, req: &CheckoutRequest) -> Result<String> {
         if p.method == "CASH" { if let Some(s) = &session { cash_ledger(&tx, s, "SALE_CASH", p.amount_minor, Some(&sale_id), None)?; } }
     }
     enqueue(&tx, &sale_id, typ, t.total_minor())?; // MontoTotal of the e-CF includes the propina
-    tx.commit()?;
     Ok(sale_id)
 }
 
@@ -225,11 +242,11 @@ pub fn sale(c: &Connection, id: &str) -> Result<Option<SaleRow>> {
             subtotal: r.get(6)?, discount: r.get(7)?, taxable: r.get(8)?, exempt: r.get(9)?, itbis: r.get(10)?, total: r.get(11)?, tip: r.get(12)? })).optional()?)
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct SaleLineRow { pub description: String, pub qty_milli: i64, pub unit_price: i64, pub gross: i64, pub discount: i64, pub net: i64, pub itbis: i64, pub tax_class: String }
+pub struct SaleLineRow { pub description: String, pub qty_milli: i64, pub unit_price: i64, pub gross: i64, pub discount: i64, pub net: i64, pub itbis: i64, pub tax_class: String, pub tax_rate_bp: i64 }
 pub fn sale_lines(c: &Connection, id: &str) -> Result<Vec<SaleLineRow>> {
-    let mut st = c.prepare("SELECT description,qty_milli,unit_price_minor,gross_minor,discount_minor,net_minor,itbis_minor,tax_class FROM sale_lines WHERE sale_id=? ORDER BY line_no")?;
+    let mut st = c.prepare("SELECT description,qty_milli,unit_price_minor,gross_minor,discount_minor,net_minor,itbis_minor,tax_class,tax_rate_bp FROM sale_lines WHERE sale_id=? ORDER BY line_no")?;
     let v = st.query_map([id], |r| Ok(SaleLineRow { description: r.get(0)?, qty_milli: r.get(1)?, unit_price: r.get(2)?, gross: r.get(3)?, discount: r.get(4)?,
-        net: r.get(5)?, itbis: r.get(6)?, tax_class: r.get(7)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        net: r.get(5)?, itbis: r.get(6)?, tax_class: r.get(7)?, tax_rate_bp: r.get::<_, Option<i64>>(8)?.unwrap_or(0) }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(v)
 }
 #[derive(Clone, Debug, PartialEq)]

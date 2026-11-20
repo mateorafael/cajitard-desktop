@@ -58,7 +58,11 @@ pub struct LineTotals {
     pub charge_gross_minor: i64,
     pub charge_discount_minor: i64,
 }
-impl LineTotals { pub fn charge_minor(&self) -> i64 { self.net_minor + self.itbis_minor } }
+impl LineTotals {
+    pub fn charge_minor(&self) -> i64 { self.net_minor + self.itbis_minor }
+    /// Discount to SHOW next to the line: the pre-ITBIS amount (same number as the receipt), except old ITBIS-included prices.
+    pub fn shown_discount_minor(&self) -> i64 { if self.line.price_includes_tax { self.charge_discount_minor } else { self.discount_minor } }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CartTotals {
@@ -82,6 +86,20 @@ impl CartTotals {
     /// What the customer pays: goods + propina legal.
     pub fn total_minor(&self) -> i64 { self.goods_total_minor() + self.tip_minor }
     pub fn charge_discount_minor(&self) -> i64 { self.lines.iter().map(|l| l.charge_discount_minor).sum() }
+    /// Discount shown in the cart, at checkout and on the receipt (always the same pre-ITBIS number).
+    pub fn shown_discount_minor(&self) -> i64 { self.lines.iter().map(|l| l.shown_discount_minor()).sum() }
+}
+
+/// Sale-level toggles (replace the per-product tax), like `CartMath.withToggles`: every price is WITHOUT ITBIS; `itbis_on` adds 18%,
+/// `itbis16_on` (canasta básica) adds 16% (indicador 2); both off = exento (indicador 4). Mutually exclusive: 18% wins if both are passed.
+pub fn with_toggles(lines: &[CartLine], itbis_on: bool, itbis_bp: i32, itbis16_on: bool, itbis16_bp: i32) -> Vec<CartLine> {
+    lines.iter().map(|l| {
+        let mut c = l.clone(); c.price_includes_tax = false;
+        if itbis_on { c.tax_class = TaxClass::ItbisStandard; c.tax_bp = itbis_bp; }
+        else if itbis16_on { c.tax_class = TaxClass::ItbisReduced; c.tax_bp = itbis16_bp; }
+        else { c.tax_class = TaxClass::ItbisExempt; c.tax_bp = 0; }
+        c
+    }).collect()
 }
 
 /// Propina legal (Código de Trabajo art. 228): 10% of the consumo before ITBIS, after discounts.

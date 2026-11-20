@@ -17,15 +17,34 @@ export global Tone {
     }
 }
 
+// Android Facturas SmallChip = BubbleButton(minH 64): primary when on, Chip gray when off, 21sp bold.
 export component SmallChip inherits Rectangle {
     in property <string> text;
     in property <bool> on;
-    in property <length> h: 56px;
+    in property <length> h: 64px;
     callback clicked();
-    height: h; min-width: lbl.preferred-width + 36px; preferred-width: lbl.preferred-width + 36px; horizontal-stretch: 0;
-    border-radius: h / 2; background: on ? C.primary : ta.has-hover ? C.line : C.chip;
+    height: h; min-width: lbl.preferred-width + 40px; preferred-width: lbl.preferred-width + 40px; horizontal-stretch: 0;
+    border-radius: C.bubble; background: on ? (ta.has-hover ? C.primary.darker(6%) : C.primary) : ta.has-hover ? C.line : C.chip;
     animate background { duration: 150ms; }
-    lbl := Text { text: root.text; color: on ? white : C.ink; font-size: 17px; font-weight: 600; }
+    lbl := Text { text: root.text; color: on ? white : C.ink; font-size: 21px; font-weight: 700; }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+// Android Reportes PeriodChip: pill, Paper + 1dp line when off, primary + shadow when on, 18sp semibold, optional icon.
+export component PeriodChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <image> icon;
+    in property <bool> has-icon;
+    callback clicked();
+    height: 56px; width: pl.preferred-width;
+    border-radius: self.height / 2; background: on ? C.primary : ta.has-hover ? C.chip : C.paper;
+    border-width: on ? 0px : 1px; border-color: C.line;
+    drop-shadow-blur: on ? 4px : 0px; drop-shadow-color: #00000033; drop-shadow-offset-y: 2px;
+    animate background { duration: 220ms; }
+    pl := HorizontalLayout { padding-left: 20px; padding-right: 20px; spacing: 6px;
+        if has-icon: Image { source: root.icon; colorize: on ? white : C.ink; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: on ? white : C.ink; font-size: 18px; font-weight: 600; vertical-alignment: center; } }
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
@@ -37,7 +56,7 @@ export component Pill inherits Rectangle {
 }
 
 export component Section inherits Text {
-    font-size: 19px; font-weight: 700; color: C.ink; wrap: word-wrap;
+    font-size: 21px; font-weight: 700; color: C.ink; wrap: word-wrap;
 }
 
 export component Line2 inherits HorizontalLayout {
@@ -100,13 +119,18 @@ export component Dialog inherits Rectangle {
     }
 }
 
-// On/off switch (Material Switch).
+// On/off switch (Material 3 Switch, like Android): on = primary track + white thumb; off = white track, outline #C9CDC5 border + small thumb (Android theme outline).
 export component Switch inherits Rectangle {
     in property <bool> on;
     callback toggled();
-    width: 64px; height: 40px; border-radius: 20px; background: on ? C.primary : #C9CEC6;
+    width: 52px; height: 32px; border-radius: self.height / 2;
+    background: on ? C.primary : C.paper;
+    border-width: on ? 0px : 2px; border-color: #C9CDC5;
     animate background { duration: 150ms; }
-    Rectangle { x: on ? parent.width - self.width - 6px : 6px; y: 6px; width: 28px; height: 28px; border-radius: 14px; background: white;
-        animate x { duration: 150ms; } }
+    Rectangle {
+        width: on ? root.height - 8px : root.height / 2; height: self.width; border-radius: self.width / 2;
+        x: on ? root.width - self.width - 4px : (root.height - self.width) / 2; y: (root.height - self.height) / 2;
+        background: on ? white : #C9CDC5;
+        animate x, width { duration: 150ms; } }
     TouchArea { clicked => { root.toggled(); } mouse-cursor: pointer; }
 }

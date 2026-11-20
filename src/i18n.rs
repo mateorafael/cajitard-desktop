@@ -41,7 +41,7 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("printer_ip_help", "Ej.: 192.168.1.50 (puerto 9100)", "E.g. 192.168.1.50 (port 9100)"),
     ("refresh", "Buscar otra vez", "Search again"),
     ("remove_photo", "Quitar foto", "Remove photo"),
-    ("settings_dgii_note_desktop", "La factura electrónica (e-CF) se configura en Menú → Configurar DGII.", "Electronic invoicing (e-CF) is set up in Menu → DGII setup."),
+    ("settings_dgii_note_desktop", "La factura electrónica (e-CF) se configura en Opciones → DGII.", "Electronic invoicing (e-CF) is set up in Options → DGII."),
     ("relay_device_name", "Computadora CajitaRD", "CajitaRD computer"),
     ("pick_p12_title", "Escoge tu firma digital (.p12 o .pfx)", "Choose your digital signature (.p12 or .pfx)"),
     ("ecf_security_code", "Código de seguridad", "Security code"),
@@ -57,7 +57,7 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("soon", "Esto llega en la próxima versión de escritorio.", "This is coming in the next desktop version."),
     ("upd_new_badge", "Nueva", "New"),
     ("upd_checking", "Buscando actualizaciones…", "Checking for updates…"),
-    ("upd_available_desktop", "Hay una versión nueva (%s). Ve a Menú → Buscar actualizaciones.", "A new version (%s) is available. Go to Menu → Check for updates."),
+    ("upd_available_desktop", "Hay una versión nueva (%s). Ve a Opciones → Buscar actualizaciones.", "A new version (%s) is available. Go to Options → Check for updates."),
     ("upd_downloading_desktop", "Descargando la versión %s en tu navegador. Ábrela para instalar.", "Downloading version %s in your browser. Open it to install."),
     ("upd_uptodate_desktop", "Ya tienes la última versión.", "You have the latest version."),
     ("upd_offline_desktop", "No se pudo buscar. Revisa el internet.", "Couldn't check. Check the internet connection."),
@@ -73,10 +73,13 @@ const DESKTOP: &[(&str, &str, &str)] = &[
 ];
 
 const DESKTOP_OVERRIDES: &[(&str, &str, &str)] = &[
-    ("faq_a8", "Instala la impresora en la computadora, elígela en Menú → Impresora y usa Térmica USB (o Red, puerto 9100). Si es una RP425, escoge papel 4\". Cierra cualquier app de Rongta que esté usando el puerto.",
-        "Install the printer on the computer, pick it in Menu → Printer, and use USB thermal (or Network, port 9100). For an RP425, choose 4\" paper. Close any Rongta app that may be holding the port."),
+    ("faq_a8", "Instala la impresora en la computadora, elígela en Opciones → Impresora y usa Térmica USB (o Red, puerto 9100). Si es una RP425, escoge papel 4\". Cierra cualquier app de Rongta que esté usando el puerto.",
+        "Install the printer on the computer, pick it in Options → Printer, and use USB thermal (or Network, port 9100). For an RP425, choose 4\" paper. Close any Rongta app that may be holding the port."),
     ("cert_privacy", "La llave privada se guarda en el llavero seguro de la computadora (Administrador de credenciales en Windows, Llavero en Mac). El archivo no se copia a ningún otro lugar.",
         "The private key is stored in the computer's secure keychain (Credential Manager on Windows, Keychain on Mac). The file is not copied anywhere else."),
+    ("faq_a6", "En el llavero seguro de esta computadora (Administrador de credenciales en Windows, Llavero en Mac). Si cambias de computadora, vuelve a escoger tu certificado.",
+        "In this computer's secure keychain (Credential Manager on Windows, Keychain on Mac). If you change computers, pick your certificate again."),
+    ("help_guide_pdf", "La guía completa, con fotos y paso a paso, se abre en tu navegador:", "The full guide, with photos and step by step, opens in your browser:"),
     ("relay_connect", "Conectar esta computadora", "Connect this computer"),
     ("relay_disconnect", "Desconectar esta computadora", "Disconnect this computer"),
     ("relay_help", "Tus suplidores le mandan las facturas a la DGII y la DGII te las manda a ti. Con CajitaRD Relay esta computadora las recibe sin abrir nada en tu internet.",

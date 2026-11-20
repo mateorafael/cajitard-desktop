@@ -386,11 +386,6 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         for (g, s) in [(w.get_from(), 0), (w.get_to(), 1)] { let d: String = g.chars().filter(|c| c.is_ascii_digit()).take(10).collect(); if d != g.as_str() { if s == 0 { w.set_from(ss(d)) } else { w.set_to(ss(d)) } } }
         if !w.get_pwd().is_empty() { a.wz.pwd_err.clear(); }
     });
-    on!(on_demo, |a, ui, on: bool| {
-        if on { let _ = repos::set_setting(&a.conn, "dgii.mode", Some("DEMO")); }
-        else if repos::setting(&a.conn, "dgii.mode").as_deref() == Some("DEMO") { let _ = repos::set_setting(&a.conn, "dgii.mode", Some("NONE")); }
-        a.ecf_kick();
-    });
     on!(on_set_itbis, |a, ui, v: bool| { a.wz.itbis = v; });
     on!(on_set_path, |a, ui, v: SharedString| { a.wz.path = v.to_string(); });
     { let p = plat.clone(); on!(on_pick_p12, |a, ui| { (p.pick_p12)(Box::new(move |f| { if let Some(f) = f { post(move |a| a.wz_pick(&f)); } })); }); }

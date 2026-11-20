@@ -1,4 +1,5 @@
 pub mod cash;
+pub mod backup;
 pub mod catalog_import;
 pub mod db;
 pub mod invoices;

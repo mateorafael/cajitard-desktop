@@ -69,6 +69,15 @@ pub mod seq {
 }
 
 // ---------------- configuration ----------------
+/// The demo mode ("Modo demostración") is gone from the app (Android 0.9.22 `DemoOff`). An install that still has dgii.mode=DEMO goes
+/// back to its real setup without touching any data: provider if one is configured, own certificate if installed, otherwise not configured.
+pub fn demo_off(c: &Connection, has_certificate: bool) -> Option<String> {
+    if setting(c, "dgii.mode").as_deref() != Some("DEMO") { return None; }
+    let mode = if setting(c, "dgii.provider.url").is_some_and(|u| !u.trim().is_empty()) { "PROVIDER" } else if has_certificate { "DIRECT" } else { "NONE" };
+    let _ = crate::data::repos::set_setting(c, "dgii.mode", Some(mode));
+    Some(mode.into())
+}
+
 /// Owner-entered DGII configuration (wizard). Stored in app_settings.
 #[derive(Clone, Debug)]
 pub struct DgiiConfig { pub mode: String, pub env: String, pub endpoints: DgiiEndpoints, pub provider_url: String, pub provider_key: String, pub tested: bool }
@@ -100,13 +109,21 @@ impl SetupStatus {
     pub fn done_count(&self) -> usize { [self.business, self.certificate || self.mode == "PROVIDER", self.ranges, self.environment, self.tested].iter().filter(|b| **b).count() }
 }
 
-pub struct EcfProcessor { pub certs: CertStore }
+/// `allow_simulated`: the simulated "DEMO" mode exists only for tests. The app passes false: an old "DEMO" setting is treated as not configured (0.9.22).
+pub struct EcfProcessor { pub certs: CertStore, pub allow_simulated: bool }
 impl EcfProcessor {
-    pub fn new(certs: CertStore) -> Self { EcfProcessor { certs } }
+    pub fn new(certs: CertStore) -> Self { EcfProcessor { certs, allow_simulated: false } }
+    /// Tests only: the old practice mode with a simulated DGII.
+    pub fn simulated(certs: CertStore) -> Self { EcfProcessor { certs, allow_simulated: true } }
+    fn config(&self, c: &Connection) -> DgiiConfig {
+        let mut cfg = DgiiConfig::load(c, &self.certs);
+        if cfg.mode == "DEMO" && !self.allow_simulated { cfg.mode = "NONE".into(); }
+        cfg
+    }
     fn signer(&self) -> Result<Box<dyn XmlSigner + Send>> { Ok(Box::new(self.certs.signer()?)) }
 
     pub fn setup_status(&self, c: &Connection) -> SetupStatus {
-        let cfg = DgiiConfig::load(c, &self.certs);
+        let cfg = self.config(c);
         SetupStatus {
             business: business(c).is_some_and(|b| b.address.is_some_and(|a| !a.trim().is_empty())), // DireccionEmisor is mandatory in the XSD
             certificate: self.certs.has(),
@@ -118,18 +135,18 @@ impl EcfProcessor {
     }
 
     pub fn transport(&self, c: &Connection) -> Option<Box<dyn FiscalTransport>> {
-        let cfg = DgiiConfig::load(c, &self.certs);
+        let cfg = self.config(c);
         match cfg.mode.as_str() {
             "DIRECT" => Some(Box::new(DgiiDirectTransport::new(cfg.endpoints, self.signer().unwrap_or_else(|_| Box::new(super::sign::NoSigner))))),
             "PROVIDER" => Some(Box::new(GenericProviderTransport::new(&cfg.provider_url, &cfg.provider_key))),
-            "DEMO" => Some(Box::new(SimulatedTransport)),
+            "DEMO" if self.allow_simulated => Some(Box::new(SimulatedTransport)),
             _ => None,
         }
     }
 
     /// Allocate e-NCF, build, validate and (direct/demo) sign every PENDING_SETUP row that can be prepared now.
     pub fn prepare_all(&self, c: &mut Connection) -> Result<usize> {
-        let cfg = DgiiConfig::load(c, &self.certs);
+        let cfg = self.config(c);
         let Some(biz) = business(c) else { return Ok(0) };
         if cfg.mode == "NONE" { return Ok(0); }
         let signs = cfg.mode != "PROVIDER";

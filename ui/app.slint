@@ -16,18 +16,19 @@ import { Fx, FacturasScreen, InvRowV, Fd, FacturaScreen, Sh, SalesScreen, SaleV 
 import { Cq, CuadreScreen, RefV } from "cuadre.slint";
 import { Rp, ReportesScreen, Kpi, Bar, Share, TopV } from "reportes.slint";
 import { Up, UpdateDialog } from "update.slint";
-import { Sb, SubBanner, SubLaunchDialog, SubBlockScreen, SubscriptionScreen, SubInvoicesScreen } from "sub.slint";
+import { Bk, Ud, BackupScreen, UpdatesScreen } from "more.slint";
+import { Ex, StockV, QueueV, RcvV, HelpScreen, StockScreen, QueueScreen, RecibidasScreen, RecibidaDetailScreen } from "extras.slint";
+import { Sb, SubBanner, SubLaunchDialog, SubBlockScreen, SubscriptionScreen, SubInvoicesScreen, SubWizardScreen } from "sub.slint";
 import { Wz, WzDot, WzRow, WzUrl, DgiiWizardScreen } from "dgii.slint";
 import { Cat, CatalogScreen, CatV, FolderV, Ei, EditItemScreen, Ef, EditFolderScreen, St, SettingsScreen, Tx, TaxesScreen, Pr, PrinterScreen } from "admin.slint";
 
-export { Up, Sb, C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
+export { Up, Sb, Bk, Ud, Ex, StockV, QueueV, RcvV, C, T, Icons, Pos, Co, Rcpt, Mn, Ab, Tab, Tile, CartRow, PayLine, MenuEntry, Pic,
     Chip, L2, Fx, InvRowV, Fd, Sh, SaleV, Cq, RefV, Rp, Kpi, Bar, Share, TopV, Cat, CatV, FolderV, Ei, Ef, St, Tx, Pr, Wz, WzDot, WzRow, WzUrl }
 
 export global Oa {
     in-out property <bool> open;
     in-out property <string> amt;
     in-out property <string> desc;
-    in-out property <bool> taxed: true;
     in property <string> amt-text: "RD$ 0";
     in property <bool> can-add;
     callback key(string);
@@ -75,9 +76,7 @@ component OpenAmountDialog inherits Rectangle {
             Text { text: T.t("open_amount"); font-size: 24px; color: C.ink; }
             Text { text: Oa.amt-text; font-size: 40px; font-weight: 800; color: C.ink; }
             Field { label: T.t("description"); text <=> Oa.desc; }
-            HorizontalLayout { spacing: 6px;
-                Bubble { min-h: 56px; font-size: 18px; text: T.t("with_tax"); fill: Oa.taxed ? C.primary : C.chip; text-color: Oa.taxed ? white : C.ink; clicked => { Oa.taxed = true; fs.focus(); } }
-                Bubble { min-h: 56px; font-size: 18px; text: T.t("no_tax"); fill: !Oa.taxed ? C.primary : C.chip; text-color: !Oa.taxed ? white : C.ink; clicked => { Oa.taxed = false; fs.focus(); } } }
+            Rectangle { height: 8px; }
             Keypad { key(k) => { Oa.key(k); fs.focus(); } }
             HorizontalLayout { spacing: 10px; alignment: end;
                 Outline { text: T.t("cancel"); clicked => { Oa.open = false; } }
@@ -116,6 +115,14 @@ export component AppWindow inherits Window {
     if screen == "dgii": DgiiWizardScreen { width: root.width; height: root.height; }
     if screen == "sub": SubscriptionScreen { width: root.width; height: root.height; }
     if screen == "sub_invoices": SubInvoicesScreen { width: root.width; height: root.height; }
+    if screen == "sub_wizard": SubWizardScreen { width: root.width; height: root.height; }
+    if screen == "backup": BackupScreen { width: root.width; height: root.height; }
+    if screen == "updates": UpdatesScreen { width: root.width; height: root.height; }
+    if screen == "help": HelpScreen { width: root.width; height: root.height; }
+    if screen == "stock": StockScreen { width: root.width; height: root.height; }
+    if screen == "ecf_queue": QueueScreen { width: root.width; height: root.height; }
+    if screen == "received": RecibidasScreen { width: root.width; height: root.height; }
+    if screen == "received_detail": RecibidaDetailScreen { width: root.width; height: root.height; }
     if screen == "subblock": SubBlockScreen { width: root.width; height: root.height; }
     if Sb.launch && screen == "pos": SubLaunchDialog { width: root.width; height: root.height; }
     if Up.show: UpdateDialog { width: root.width; height: root.height; }

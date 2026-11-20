@@ -56,9 +56,13 @@ pub const METHODS: [&str; 4] = ["CASH", "CARD", "TRANSFER", "STORE_CREDIT"];
 /// The small summary that is printed or shared: label/value pairs (CuadreFmt.summary).
 pub fn summary_in<Z: TimeZone>(v: &View, t: Tr, lang: &str, z: &Z) -> Vec<(String, String)> {
     let r = money::format_rd;
-    let mut o = vec![(t("cq_step1"), r(v.drawer.opening)), (t("cq_step2"), r(v.sales_total))];
+    // Same rule as Reportes: "Ventas" without propina, propina apart, then the total collected with propina (split by method).
+    let mut o = vec![(t("cq_step1"), r(v.drawer.opening)), (t("cq_step2"), r(v.sales_no_tip()))];
+    if v.tip != 0 || v.sales_tip != 0 {
+        o.push((t("cq_tip"), r(v.tip))); o.push((format!("  {}", t("cq_tip_cash_short")), r(v.tip_cash)));
+        o.push((t("cq_total_with_tip"), r(v.sales_total)));
+    }
     for m in METHODS { if let Some(a) = v.by_method.get(m).filter(|a| **a != 0) { o.push((format!("  {}", t(&format!("pay_{m}"))), r(*a))); } }
-    if v.tip != 0 { o.push((t("cq_tip"), r(v.tip))); o.push((format!("  {}", t("cq_tip_cash_short")), r(v.tip_cash))); }
     if !v.refunds.is_empty() {
         o.push((fmt(&t("cq_refunds_n"), &[&v.refunds.len().to_string()]), format!("-{}", r(v.refunds_total()))));
         let mut rs: Vec<&Refund> = v.refunds.iter().collect(); rs.sort_by(|a, b| a.at.cmp(&b.at));

@@ -23,18 +23,22 @@ export global Sb {
     in property <string> business;
     in property <string> rnc;
     in property <string> price-month;
-    in property <string> price-year;
+    // "Suscribirse" step-by-step setup (1 lo que vas a pagar · 2 tu negocio y RNC · 3 pagar con HandyPay, monthly only)
+    in-out property <int> wz-step: 1;
+    in property <string> wz-step-text;
+    in property <string> wz-rnc-locked;    // RNC of the DGII setup: shown, not editable
+    in-out property <string> wz-rnc;
+    in-out property <string> wz-name;
+    in property <bool> wz-pay-known;       // the server answered (paymentsAvailable is known)
     in property <string> next;
     in property <bool> free;
     in property <bool> active;             // paid and renewing: no Subscribe button
     in property <bool> pay-ok;
-    in property <string> save-text;
     in property <string> msg;
     in property <bool> msg-ok;
     in property <bool> msg-cert;
     in property <string> checked;
     in property <bool> busy;
-    in-out property <bool> annual;
     in property <[SubInvV]> invoices;
     in property <bool> inv-empty;
     callback open-invoices();
@@ -51,6 +55,10 @@ export global Sb {
     callback redeem();
     callback refresh();
     callback save-manual();
+    callback start();                      // "Suscribirse" → wizard
+    callback wz-back();
+    callback wz-next();
+    callback wz-pay();
     callback launch-close();
     callback go-dgii();
 }
@@ -121,19 +129,6 @@ component InfoRow inherits VerticalLayout {
 
 component Divider inherits Rectangle { height: 1px; background: C.line; }
 
-component PlanChip inherits Rectangle {
-    in property <string> title;
-    in property <string> price;
-    in property <bool> on;
-    callback clicked();
-    min-height: 84px; border-radius: 18px; background: on ? C.primary-soft : C.paper;
-    border-width: on ? 3px : 1px; border-color: on ? C.primary : C.line;
-    VerticalLayout { alignment: center; padding: 10px;
-        Text { text: title; font-size: 20px; font-weight: 800; color: on ? C.primary-dark : C.ink; horizontal-alignment: center; }
-        Text { text: price; font-size: 17px; color: C.ink; horizontal-alignment: center; } }
-    TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
-}
-
 export component SubscriptionScreen inherits Rectangle {
     background: C.bg;
     property <color> tone-color: Sb.tone == 0 ? C.ok : Sb.tone == 1 ? C.warn : Sb.tone == 2 ? C.danger : C.muted;
@@ -146,7 +141,7 @@ export component SubscriptionScreen inherits Rectangle {
                 Rectangle { background: Sb.red ? #FDECEA : C.paper; border-radius: C.card; border-width: Sb.red ? 2px : 1px; border-color: Sb.red ? C.danger : C.line; height: st.preferred-height + 36px;
                     st := HorizontalLayout { x: 18px; y: 18px; width: parent.width - 36px; spacing: 16px;
                         Rectangle { width: 64px; height: 64px; border-radius: 32px; background: tone-color.transparentize(86%);
-                            Ico { source: Sb.free || Sb.active ? Icons.check-circle : Sb.tone == 1 ? Icons.schedule : Icons.warning; tint: tone-color; width: 38px; height: 38px; } }
+                            Ico { source: Sb.free || Sb.active ? Icons.check-circle : Sb.tone == 1 ? Icons.schedule : Icons.error-outline; tint: tone-color; width: 38px; height: 38px; } }
                         VerticalLayout { horizontal-stretch: 1; alignment: center;
                             Text { text: Sb.status; font-size: 27px; font-weight: 800; color: tone-color; wrap: word-wrap; }
                             Text { text: Sb.explain; font-size: 18px; color: C.ink; wrap: word-wrap; } } } }
@@ -160,42 +155,39 @@ export component SubscriptionScreen inherits Rectangle {
                             Text { text: T.t("sub_inv_row_help"); font-size: 16px; color: C.muted; overflow: elide; } }
                         Ico { source: Icons.chevron-right; tint: C.muted; width: 32px; height: 32px; y: (parent.height - self.height) / 2; } }
                     TouchArea { clicked => { Sb.open-invoices(); } mouse-cursor: pointer; } }
-                // who
-                if Sb.need-rnc: Card {
-                    Text { text: T.t("sub_rnc_ask"); font-size: 20px; font-weight: 700; color: C.ink; wrap: word-wrap; }
-                    Field { label: T.t("sub_rnc"); text <=> Sb.rnc-in; numeric: true; help: T.t("sub_rnc_ask_help"); }
-                    Field { label: T.t("sub_name_ask"); text <=> Sb.name-in; help: T.t("sub_name_ask_help"); }
-                    Bubble { text: T.t("save"); enabled: Sb.rnc-in.character-count == 9 || Sb.rnc-in.character-count == 11; clicked => { Sb.save-manual(); } }
-                }
+                // who — no RNC yet: one big button opens the step-by-step setup (price → negocio y RNC → pagar con HandyPay)
+                if Sb.need-rnc: Bubble { min-h: 96px; text: T.t("sub_start"); sub: Sb.price-month; icon: Icons.credit-card; has-icon: true; clicked => { Sb.start(); } }
                 if !Sb.need-rnc: Card {
                     InfoRow { label: T.t("sub_business"); value: Sb.business; }
                     Divider { }
                     InfoRow { label: T.t("sub_rnc"); value: Sb.rnc; help: T.t("sub_rnc_help"); }
                     Divider { }
-                    InfoRow { label: T.t("sub_price"); value: Sb.price-month; second: Sb.price-year; help: T.t("sub_price_help"); }
+                    InfoRow { label: T.t("sub_price"); value: Sb.price-month; help: T.t("sub_price_help"); }
                     Divider { }
                     InfoRow { label: T.t("sub_next"); value: Sb.next; help: T.t("sub_next_help"); }
                 }
-                // actions
+                // actions (monthly plan only)
                 if !Sb.free && !Sb.need-rnc: Card {
-                    if !Sb.active: HorizontalLayout { spacing: 10px;
-                        PlanChip { title: T.t("sub_plan_month"); price: Sb.price-month; on: !Sb.annual; clicked => { Sb.annual = false; } }
-                        PlanChip { title: T.t("sub_plan_year"); price: Sb.price-year; on: Sb.annual; clicked => { Sb.annual = true; } } }
-                    if !Sb.active && Sb.save-text != "": Text { text: Sb.save-text; font-size: 17px; color: C.ok; font-weight: 600; wrap: word-wrap; }
-                    if !Sb.active: Bubble { text: T.t("sub_btn_subscribe"); icon: Icons.credit-card; has-icon: true; enabled: Sb.pay-ok && !Sb.busy; clicked => { Sb.subscribe(); } }
-                    if !Sb.active && !Sb.pay-ok: Text { text: T.t("sub_soon"); font-size: 19px; font-weight: 700; color: C.warn; wrap: word-wrap; }
-                    if !Sb.active && !Sb.pay-ok: Para { text: T.t("sub_soon_help"); color: C.muted; font-size: 17px; }
+                    if !Sb.active: Bubble { text: T.t("sub_btn_subscribe"); sub: Sb.price-month; icon: Icons.credit-card; has-icon: true; enabled: Sb.pay-ok && !Sb.busy; clicked => { Sb.subscribe(); } }
+                    if !Sb.active && !Sb.pay-ok && Sb.wz-pay-known: Text { text: T.t("sub_soon"); font-size: 19px; font-weight: 700; color: C.warn; wrap: word-wrap; }
+                    if !Sb.active && !Sb.pay-ok && Sb.wz-pay-known: Para { text: T.t("sub_soon_help"); color: C.muted; font-size: 17px; }
                     if !Sb.active && Sb.pay-ok: Para { text: T.t("sub_pay_hint"); color: C.muted; font-size: 17px; }
+                    if !Sb.active: Rectangle { height: 4px; }
                     Outline { text: T.t("sub_btn_manage"); icon: Icons.settings; has-icon: true; clicked => { Sb.manage(); } }
                     Para { text: T.t("sub_manage_help"); color: C.muted; font-size: 17px; }
                 }
-                // promo code: always there (before an RNC is saved it uses the RNC typed above)
+                // promo code: always there, open from the start; with no RNC saved it asks for RNC and name inside this card
                 if !Sb.free: Card {
                     HorizontalLayout { spacing: 10px;
+                        Ico { source: Icons.card-giftcard; tint: C.primary; y: (parent.height - self.height) / 2; }
                         Text { text: T.t("sub_code_have"); font-size: 20px; font-weight: 700; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; }
-                        Outline { text: Sb.code-open ? T.t("sub_close") : T.t("sub_code_open"); clicked => { Sb.code-open = !Sb.code-open; } } }
-                    if Sb.code-open: Field { label: T.t("sub_code_label"); text <=> Sb.code; help: T.t("sub_code_help"); }
-                    if Sb.code-open && Sb.need-rnc: Para { text: T.t("sub_code_use_rnc"); color: C.muted; font-size: 17px; }
+                        Rectangle { height: 56px; width: ct.preferred-width + 24px; border-radius: 20px; background: cta.has-hover ? C.primary-soft : transparent;
+                            ct := Text { text: Sb.code-open ? T.t("sub_close") : T.t("sub_code_open"); font-size: 18px; color: C.primary; font-weight: 600; }
+                            cta := TouchArea { clicked => { Sb.code-open = !Sb.code-open; } mouse-cursor: pointer; } } }
+                    if Sb.code-open: Field { label: T.t("sub_code_label"); text <=> Sb.code; }
+                    if Sb.code-open && Sb.need-rnc && Sb.code != "": Field { label: T.t("sub_rnc"); text <=> Sb.rnc-in; numeric: true; help: T.t("sub_rnc_ask_help"); }
+                    if Sb.code-open && Sb.need-rnc && Sb.code != "": Field { label: T.t("sub_name_ask"); text <=> Sb.name-in; help: T.t("sub_name_ask_help"); }
+                    if Sb.code-open: Rectangle { height: 8px; }
                     if Sb.code-open: Bubble { text: T.t("sub_code_use"); enabled: Sb.code.character-count >= 4 && !Sb.busy; clicked => { Sb.redeem(); } }
                 }
                 if Sb.msg != "": Rectangle { background: Sb.msg-ok ? C.primary-soft : C.accent-soft; border-radius: 18px; height: mt.preferred-height + 28px;
@@ -232,6 +224,60 @@ export component SubInvoicesScreen inherits Rectangle {
                         Text { text: inv.amount; font-size: 22px; font-weight: 800; color: C.ink; vertical-alignment: center; } }
                     ia := TouchArea { clicked => { Sb.open-invoice(inv.id); } mouse-cursor: pointer; } }
                 if Sb.invoices.length > 0: Para { text: T.t("sub_inv_note"); color: C.muted; font-size: 16px; }
+            } }
+    }
+}
+
+// "Suscribirse": 1) lo que vas a pagar, 2) tu negocio y RNC, 3) pagar con HandyPay (monthly, automatic). Same as Android SubWizardScreen.
+export component SubWizardScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("sub_title"); back => { Sb.wz-back(); } }
+        Flickable { vertical-stretch: 1; content-height: wc.preferred-height + 40px;
+            wc := VerticalLayout { x: (parent.width - self.width) / 2; y: 16px; width: min(720px, parent.width - 32px); spacing: 14px; alignment: start;
+                Text { text: Sb.wz-step-text; font-size: 17px; color: C.muted; font-weight: 600; }
+                HorizontalLayout { spacing: 8px;
+                    for i in [1, 2, 3]: Rectangle { horizontal-stretch: 1; height: 8px; border-radius: 4px; background: i <= Sb.wz-step ? C.primary : C.line; } }
+                if Sb.wz-step == 1: Card {
+                    Text { text: T.t("sub_wz1_title"); font-size: 24px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                    Rectangle { height: 2px; }
+                    Text { text: Sb.price-month; font-size: 28px; font-weight: 900; color: C.primary-dark; wrap: word-wrap; }
+                    Rectangle { height: 2px; }
+                    for k in ["sub_wz1_b1", "sub_wz1_b2", "sub_wz1_b3"]: HorizontalLayout { spacing: 10px; padding-top: 4px; padding-bottom: 4px;
+                        Ico { source: Icons.check-circle; tint: C.ok; width: 26px; height: 26px; y: (parent.height - self.height) / 2; }
+                        Text { text: T.t(k); font-size: 19px; color: C.ink; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; } }
+                    Rectangle { height: 6px; }
+                    Bubble { text: T.t("sub_wz_next"); clicked => { Sb.wz-next(); } }
+                }
+                if Sb.wz-step == 2: Card {
+                    Text { text: T.t("sub_wz2_title"); font-size: 24px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                    Field { label: T.t("sub_name_ask"); text <=> Sb.wz-name; help: T.t("sub_name_ask_help"); }
+                    if Sb.wz-rnc-locked != "": VerticalLayout { spacing: 2px; padding-top: 8px;
+                        Text { text: T.t("sub_rnc"); font-size: 16px; color: C.muted; font-weight: 600; }
+                        HorizontalLayout { spacing: 8px;
+                            Ico { source: Icons.lock; tint: C.muted; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
+                            Text { text: Sb.wz-rnc-locked; font-size: 22px; font-weight: 700; color: C.ink; horizontal-stretch: 1; } }
+                        Text { text: T.t("sub_rnc_from_dgii"); font-size: 16px; color: C.muted; wrap: word-wrap; } }
+                    if Sb.wz-rnc-locked == "": Field { label: T.t("sub_rnc"); text <=> Sb.wz-rnc; numeric: true; help: T.t("sub_rnc_ask_help"); }
+                    Rectangle { height: 8px; }
+                    Bubble { text: T.t("sub_wz_next"); enabled: Sb.wz-rnc.character-count == 9 || Sb.wz-rnc.character-count == 11; clicked => { Sb.wz-next(); } }
+                }
+                if Sb.wz-step == 3: Card {
+                    Text { text: T.t("sub_wz3_title"); font-size: 24px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                    Rectangle { height: 2px; }
+                    InfoRow { label: T.t("sub_business"); value: Sb.wz-name == "" ? "—" : Sb.wz-name; }
+                    Divider { }
+                    InfoRow { label: T.t("sub_rnc"); value: Sb.wz-rnc; }
+                    Divider { }
+                    InfoRow { label: T.t("sub_price"); value: Sb.price-month; help: T.t("sub_wz3_auto"); }
+                    Rectangle { height: 8px; }
+                    Bubble { min-h: 88px; text: T.t("sub_wz_pay"); icon: Icons.credit-card; has-icon: true; enabled: !Sb.busy && (Sb.pay-ok || !Sb.wz-pay-known); clicked => { Sb.wz-pay(); } }
+                    if Sb.wz-pay-known && !Sb.pay-ok: Text { text: T.t("sub_soon"); font-size: 19px; font-weight: 700; color: C.warn; wrap: word-wrap; }
+                    if Sb.wz-pay-known && !Sb.pay-ok: Para { text: T.t("sub_soon_help"); color: C.muted; font-size: 17px; }
+                    if !Sb.wz-pay-known || Sb.pay-ok: Para { text: T.t("sub_pay_hint"); color: C.muted; font-size: 17px; }
+                }
+                if Sb.msg != "": Rectangle { background: C.accent-soft; border-radius: 18px; height: wm.preferred-height + 28px;
+                    wm := VerticalLayout { x: 14px; y: 14px; width: parent.width - 28px; Text { text: Sb.msg; font-size: 18px; color: C.ink; wrap: word-wrap; } } }
             } }
     }
 }

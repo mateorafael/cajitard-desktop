@@ -19,6 +19,8 @@ pub struct ReceiptData {
     pub footer: Option<String>,
     /// Propina legal 10% (0 = not charged). `total` already includes it.
     pub tip: i64,
+    /// ITBIS rate of the sale (1800 / 1600) when all taxed lines share one rate; shown as "ITBIS 18%" / "ITBIS 16%".
+    pub itbis_bp: Option<i64>,
 }
 
 /// Type names per DGII nomenclature.
@@ -52,11 +54,12 @@ pub fn blocks(d: &ReceiptData, cols: usize, es: bool) -> Vec<Block> {
     if let Some(r) = d.buyer_rnc.as_ref().filter(|s| !s.trim().is_empty()) { o.push(Block::text(format!("{}{r}", if es { "RNC Comprador: " } else { "Buyer RNC: " }))); }
     if let Some(n) = d.buyer_name.as_ref().filter(|s| !s.trim().is_empty()) { o.push(Block::text(format!("{}{n}", if es { "Razón social: " } else { "Buyer: " }))); }
     o.push(Block::Rule);
+    // Order (as on the sales screen): line prices sin ITBIS, [Descuento], Subtotal sin ITBIS, ITBIS, Propina, TOTAL — each line adds up to the next.
     for l in &d.lines { o.push(Block::pair(format!("{} {}", l.qty, l.desc), money::format(l.amount))); }
     o.push(Block::Rule);
-    o.push(Block::pair("Subtotal sin ITBIS", money::format(d.subtotal)));
     if d.discount != 0 { o.push(Block::pair(if es { "Descuento" } else { "Discount" }, format!("-{}", money::format(d.discount)))); }
-    o.push(Block::pair("ITBIS", money::format(d.itbis)));
+    o.push(Block::pair(if es { "Subtotal sin ITBIS" } else { "Subtotal before ITBIS" }, money::format(d.subtotal - d.discount)));
+    o.push(Block::pair(match d.itbis_bp { Some(bp) if bp > 0 => format!("ITBIS {}%", bp / 100), _ => "ITBIS".into() }, money::format(d.itbis)));
     if d.tip != 0 { o.push(Block::pair(if es { "Propina legal 10%" } else { "Service charge 10%" }, money::format(d.tip))); }
     o.push(Block::Pair2 { left: "TOTAL".into(), right: format!("RD${}", money::format(d.total)), bold: true });
     for (m, a) in &d.payments { o.push(Block::pair(m.clone(), money::format(*a))); }
@@ -99,20 +102,24 @@ pub fn load(c: &Connection, sale_id: &str, es: bool, t: &dyn Fn(&str) -> String)
     let q = repos::queue_row(c, sale_id)?;
     let b = repos::business(c);
     let pays = repos::payments(c, sale_id)?;
-    let sim = repos::setting(c, "dgii.mode").as_deref() == Some("DEMO");
+    // old simulated documents keep saying SIMULADO; nothing new can be simulated (0.9.22)
+    let sim = c.query_row("SELECT track_id FROM e_cf_queue WHERE sale_id=?", [sale_id], |r| r.get::<_, Option<String>>(0)).ok().flatten().is_some_and(|t| t.starts_with("SIM-"));
     let issued = chrono::DateTime::parse_from_rfc3339(&s.created_at).map(|d| d.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string()).unwrap_or(s.created_at.clone());
     let _ = es;
+    let lines = repos::sale_lines(c, sale_id)?;
+    let mut rates: Vec<i64> = lines.iter().filter(|l| l.itbis != 0).map(|l| l.tax_rate_bp).collect(); rates.sort(); rates.dedup();
+    let rate = if rates.len() == 1 { Some(rates[0]) } else { None };
     Ok(ReceiptData {
         biz_name: b.as_ref().and_then(|b| b.trade_name.clone().or(Some(b.legal_name.clone()))).or_else(|| repos::setting(c, "biz.display")).unwrap_or_else(|| "CajitaRD".into()),
         rnc: b.as_ref().map(|b| b.rnc.clone()), address: b.as_ref().and_then(|b| b.address.clone()), phone: b.as_ref().and_then(|b| b.phone.clone()),
         kind: s.kind.clone(), ecf_type: s.ecf_type, encf: q.as_ref().and_then(|q| q.encf.clone()), issued_at: issued,
         buyer_rnc: s.buyer_rnc.clone(), buyer_name: s.buyer_name.clone(),
-        lines: repos::sale_lines(c, sale_id)?.into_iter().map(|l| ReceiptLine { qty: money::format_qty(l.qty_milli), desc: l.description, amount: l.net }).collect(),
+        lines: lines.into_iter().map(|l| ReceiptLine { qty: money::format_qty(l.qty_milli), desc: l.description, amount: l.gross }).collect(),
         subtotal: s.subtotal, discount: s.discount, itbis: s.itbis, total: s.total + s.tip,
         payments: pays.iter().map(|p| (t(&p.method), p.amount)).collect(), change: pays.iter().filter_map(|p| p.change).sum(),
         qr_url: q.as_ref().and_then(|q| q.qr_url.clone()), security_code: q.as_ref().and_then(|q| q.security_code.clone()), signed_at: q.as_ref().and_then(|q| q.signed_at.clone()),
         ecf_state: if sim { Some("SIMULATED".into()) } else { q.as_ref().map(|q| q.state.clone()) }, contingency: q.as_ref().is_some_and(|q| q.contingency),
-        footer: repos::setting(c, "receipt.footer"), tip: s.tip,
+        footer: repos::setting(c, "receipt.footer"), tip: s.tip, itbis_bp: rate,
     })
 }
 
@@ -123,7 +130,7 @@ mod tests {
         ReceiptData { biz_name: "Mala Noche No!".into(), rnc: Some("101000001".into()), address: None, phone: None, kind: "SALE".into(), ecf_type: 32, encf: None,
             issued_at: "10-11-2026 21:00".into(), buyer_rnc: None, buyer_name: None, lines: vec![ReceiptLine { qty: "1".into(), desc: "GP Honey".into(), amount: 30000 }],
             subtotal: 30000, discount: 0, itbis: 5400, total: 38400, payments: vec![("Efectivo".into(), 38400)], change: 0, qr_url: None, security_code: None,
-            signed_at: None, ecf_state: None, contingency: false, footer: None, tip: 3000 }
+            signed_at: None, ecf_state: None, contingency: false, footer: None, tip: 3000, itbis_bp: None }
     }
     /// PropinaTest.receipt_shows_propina_line (same strings as Android).
     #[test] fn receipt_shows_propina_line() {

@@ -1,0 +1,164 @@
+// Opciones → Inventario, Envíos a la DGII, Ayuda, Facturas recibidas (+ detalle). Same as Android OpsScreens.kt StockScreen /
+// QueueScreen, DgiiWizard.kt HelpScreen and RecibidasScreen.kt.
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
+import { L2, Tone, Pill, Section, Line2 } from "kit.slint";
+
+export struct StockV { id: string, label: string, low: bool, on: bool }
+export struct QueueV { id: string, title: string, sub: string, can-retry: bool }
+export struct RcvV { id: string, initial: string, name: string, sub: string, ok: bool, late: bool, amount: string }
+
+export global Ex {
+    callback back();
+    // Inventario
+    in property <[StockV]> stock;
+    in property <string> stock-sel-title;   // "Mover inventario: Café" ("" = nothing picked)
+    in property <string> stock-qty-label;   // "Cantidad (UND)"
+    in property <int> reason;               // 0 PURCHASE · 1 ADJUSTMENT · 2 WASTE · 3 INITIAL
+    in-out property <string> qty;
+    in-out property <string> cost;
+    in property <bool> can-move;
+    callback pick-stock(string);
+    callback set-reason(int);
+    callback stock-edited();
+    callback save-move();
+    // Envíos a la DGII
+    in property <string> q-counts;
+    in property <string> anecf;
+    in property <[QueueV]> queue;
+    callback send-now();
+    callback retry(string);
+    // Ayuda
+    callback open-guide();
+    // Facturas recibidas
+    in property <string> relay-text;        // strip on top ("" = not paired)
+    in property <int> relay-tone;
+    in property <bool> relay-none;
+    in property <[RcvV]> rcv;
+    in property <string> rcv-month;
+    in property <string> rcv-total;
+    callback connect();
+    callback open-rcv(string);
+    // detalle
+    in property <string> d-title;
+    in property <string> d-name;
+    in property <bool> d-ok;
+    in property <string> d-motivo;
+    in property <bool> d-late;
+    in property <[L2]> d-lines;
+    in property <string> d-total;
+    callback d-back();
+    callback share-xml();
+}
+
+export component HelpScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("help"); back => { Ex.back(); } }
+        Flickable { vertical-stretch: 1; content-height: hc.preferred-height + 32px;
+            hc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 8px;
+                for i in [1, 2, 3, 4, 5, 6, 7, 8, 9]: VerticalLayout { spacing: 6px; padding-bottom: 6px;
+                    Section { text: T.t("faq_q" + i); }
+                    Para { text: T.t("faq_a" + i); } }
+                Para { text: T.t("help_guide_pdf"); color: C.muted; }
+                HorizontalLayout { alignment: start; Bubble { text: T.t("guide_title"); clicked => { Ex.open-guide(); } } }
+            } }
+    }
+}
+
+export component StockScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("stock"); back => { Ex.back(); } }
+        Flickable { vertical-stretch: 1; content-height: sc.preferred-height + 24px;
+            sc := VerticalLayout { x: 12px; y: 12px; width: parent.width - 24px; alignment: start; spacing: 6px;
+                if Ex.stock.length == 0: Para { text: T.t("stock_empty"); color: C.muted; }
+                for s in Ex.stock: Bubble { min-h: 64px; text: s.label; fill: s.low ? C.warn : s.on ? C.ink : C.primary; clicked => { Ex.pick-stock(s.id); } }
+                if Ex.stock-sel-title != "": VerticalLayout { spacing: 8px; padding-top: 8px;
+                    Section { text: Ex.stock-sel-title; }
+                    HorizontalLayout { spacing: 6px;
+                        for k[i] in ["PURCHASE", "ADJUSTMENT", "WASTE", "INITIAL"]: Bubble { horizontal-stretch: 1; min-h: 64px; text: T.t("sm_" + k);
+                            fill: Ex.reason == i ? C.primary : C.chip; text-color: Ex.reason == i ? white : C.ink; clicked => { Ex.set-reason(i); } } }
+                    Field { label: Ex.stock-qty-label; text <=> Ex.qty; numeric: true; help: T.t("qty_help"); edited => { Ex.stock-edited(); } }
+                    if Ex.reason == 0: Field { label: T.t("unit_cost"); text <=> Ex.cost; numeric: true; }
+                    Bubble { text: T.t("save"); fill: C.ok; enabled: Ex.can-move; clicked => { Ex.save-move(); } } }
+            } }
+    }
+}
+
+export component QueueScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("ecf_queue"); back => { Ex.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            Outline { y: (parent.height - self.height) / 2; text: T.t("send_now"); clicked => { Ex.send-now(); } } }
+        Flickable { vertical-stretch: 1; content-height: qc.preferred-height + 24px;
+            qc := VerticalLayout { x: 12px; y: 12px; width: parent.width - 24px; alignment: start; spacing: 6px;
+                Para { text: Ex.q-counts; }
+                if Ex.anecf != "": Card {
+                    Text { text: T.t("anecf_title"); font-size: 19px; font-weight: 700; color: C.ink; }
+                    Para { text: T.t("anecf_help"); color: C.muted; }
+                    Text { text: Ex.anecf; font-size: 16px; font-family: "DejaVu Sans Mono"; color: C.ink; wrap: word-wrap; } }
+                for q in Ex.queue: VerticalLayout { padding-top: 6px; padding-bottom: 6px; spacing: 2px;
+                    Text { text: q.title; font-size: 19px; font-weight: 700; color: C.ink; wrap: word-wrap; }
+                    Para { text: q.sub; color: C.muted; }
+                    if q.can-retry: HorizontalLayout { alignment: start; Outline { text: T.t("retry"); clicked => { Ex.retry(q.id); } } } }
+            } }
+    }
+}
+
+export component RecibidasScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("received_invoices"); back => { Ex.back(); } }
+        if Ex.relay-text != "": Rectangle { height: 44px; background: Tone.c(Ex.relay-tone);
+            Text { x: 16px; text: Ex.relay-text; color: white; font-size: 18px; font-weight: 700; vertical-alignment: center; } }
+        if Ex.rcv.length == 0: VerticalLayout { vertical-stretch: 1; alignment: center; padding: 32px; spacing: 20px;
+            HorizontalLayout { alignment: center; Rectangle { width: 120px; height: 120px; border-radius: 60px; background: C.primary-soft;
+                Ico { source: Icons.move-to-inbox; tint: C.primary; width: 64px; height: 64px; } } }
+            Text { text: T.t("rcv_empty"); font-size: 21px; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
+            if Ex.relay-none: HorizontalLayout { alignment: center; Bubble { text: T.t("relay_connect_cta"); clicked => { Ex.connect(); } } } }
+        if Ex.rcv.length > 0: Flickable { vertical-stretch: 1; content-height: rc.preferred-height + 32px;
+            rc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 12px;
+                Card {
+                    Text { text: Ex.rcv-month; font-size: 18px; color: C.muted; }
+                    Text { text: Ex.rcv-total; font-size: 34px; font-weight: 800; color: C.ink; }
+                    Para { text: T.t("rcv_keep"); color: C.muted; font-size: 16px; } }
+                for r in Ex.rcv: Rectangle { min-height: 104px; border-radius: C.card; background: ra.has-hover ? C.primary-soft : C.paper; border-width: 1px; border-color: C.line;
+                    drop-shadow-blur: 3px; drop-shadow-color: #00000014; drop-shadow-offset-y: 1px;
+                    ra := TouchArea { clicked => { Ex.open-rcv(r.id); } mouse-cursor: pointer; }
+                    HorizontalLayout { padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 16px; spacing: 16px;
+                        Rectangle { width: 56px; height: 56px; y: (parent.height - self.height) / 2; border-radius: 28px; background: r.ok ? C.primary-soft : #FDE7E5;
+                            Text { text: r.initial; font-size: 24px; font-weight: 800; color: r.ok ? C.primary : C.danger; } }
+                        VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Text { text: r.name; font-size: 21px; font-weight: 700; color: C.ink; overflow: elide; }
+                            Text { text: r.sub; font-size: 17px; color: C.muted; overflow: elide; }
+                            HorizontalLayout { spacing: 8px; padding-top: 6px; alignment: start;
+                                Pill { text: r.ok ? T.t("rcv_ok") : T.t("rcv_rejected"); fill: r.ok ? C.ok : C.danger; }
+                                if r.late: Pill { text: T.t("rcv_late"); fill: C.warn; } } }
+                        Text { text: r.amount; font-size: 24px; font-weight: 800; color: C.ink; vertical-alignment: center; } } }
+            } }
+    }
+}
+
+export component RecibidaDetailScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: Ex.d-title; back => { Ex.d-back(); } }
+        Flickable { vertical-stretch: 1; content-height: dc.preferred-height + 32px;
+            dc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 12px;
+                Card {
+                    HorizontalLayout { spacing: 10px;
+                        Text { text: Ex.d-name; font-size: 24px; font-weight: 700; color: C.ink; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
+                        Pill { y: (parent.height - self.height) / 2; text: Ex.d-ok ? T.t("rcv_ok") : T.t("rcv_rejected"); fill: Ex.d-ok ? C.ok : C.danger; } }
+                    if !Ex.d-ok: Para { text: Ex.d-motivo; color: C.danger; }
+                    if Ex.d-late: Para { text: T.t("rcv_late_help"); color: C.warn; }
+                    for l in Ex.d-lines: Line2 { d: l; }
+                    HorizontalLayout { padding-top: 8px;
+                        Text { text: T.t("total"); font-size: 22px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        Text { text: Ex.d-total; font-size: 30px; font-weight: 800; color: C.ink; } } }
+                Para { text: T.t("rcv_keep"); color: C.muted; }
+                Outline { text: T.t("rcv_share_xml"); clicked => { Ex.share-xml(); } }
+            } }
+    }
+}

@@ -170,11 +170,11 @@ fn main() -> anyhow::Result<()> {
     shot(&window, &out, "36-dgii-numeros.png");
     wz.invoke_next(); shot(&window, &out, "37-dgii-ambiente.png");
     wz.invoke_next(); shot(&window, &out, "38-dgii-recibir.png");
-    wz.invoke_next(); wz.invoke_demo(true); // practice: nothing leaves the computer
+    wz.invoke_next();
     { let mut a = state.borrow_mut();
       use cajitard::ecf::transport::FiscalTransport;
       let r = cajitard::ecf::transport::SimulatedTransport.test_connection();
-      cajitard::data::repos::set_setting(&a.conn, "dgii.tested.TESTECF", Some("1"))?; a.wz.test = Some(r); a.ecf_kick(); }
+      cajitard::data::repos::set_setting(&a.conn, "dgii.tested.TESTECF", Some("1"))?; a.wz.test = Some(r); }
     sync(&state); shot(&window, &out, "39-dgii-prueba.png");
     wz.invoke_next(); shot(&window, &out, "40-dgii-listo.png");
     wz.invoke_finish();

@@ -56,7 +56,7 @@ fn assert_valid(xsd: &str, x: &str, name: &str) {
 
 // ---------------- fixtures ----------------
 struct Env { c: Connection, proc: EcfProcessor }
-fn env() -> Env { Env { c: db::open_memory().unwrap(), proc: EcfProcessor::new(tablet_certs()) } }
+fn env() -> Env { Env { c: db::open_memory().unwrap(), proc: EcfProcessor::simulated(tablet_certs()) } }
 impl Env {
     fn checkout(&mut self, key: &str, lines: &[CartLine], g: Option<Discount>, tip: i32, rnc: Option<&str>, name: Option<&str>) -> String {
         let t = cart::totals(lines, g, tip);
@@ -136,7 +136,7 @@ impl FiscalTransport for Flaky {
     assert_eq!(1, e.submit(&SimulatedTransport, t + engine::CAP_MS + 1));
 }
 #[test] fn no_signing_without_certificate() {
-    let mut e = env(); e.proc = EcfProcessor::new(CertStore::memory()); e.setup_demo(); repos::set_setting(&e.c, "dgii.mode", Some("DIRECT")).unwrap(); e.sell("a", None);
+    let mut e = env(); e.proc = EcfProcessor::simulated(CertStore::memory()); e.setup_demo(); repos::set_setting(&e.c, "dgii.mode", Some("DIRECT")).unwrap(); e.sell("a", None);
     assert_eq!(0, e.prepare()); assert!(e.q1().str("encf").is_none());
     assert!(NoSigner.sign("<ECF/>", "ECF").is_err());
 }

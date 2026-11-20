@@ -1,6 +1,6 @@
 import { C, T, Icons, Art } from "theme.slint";
 
-export struct Pic { photo: image, has-photo: bool, letter: string, c1: color, c2: color }
+export struct Pic { photo: image, has-photo: bool, emoji: image, has-emoji: bool, letter: string, c1: color, c2: color }
 
 // App logo: gradient rounded square + the Android ic_fg foreground.
 export component Logo inherits Rectangle {
@@ -20,7 +20,8 @@ export component Picture inherits Rectangle {
     in property <length> letter-size: min(self.width, self.height) * 0.42;
     border-radius: radius;
     background: pic.has-photo ? transparent : @linear-gradient(135deg, pic.c1 0%, pic.c2 100%);
-    if !pic.has-photo: Text { text: pic.letter; color: white; font-size: letter-size; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+    if !pic.has-photo && pic.has-emoji: Image { source: pic.emoji; width: letter-size * 1.15; height: letter-size * 1.15; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    if !pic.has-photo && !pic.has-emoji: Text { text: pic.letter; color: white; font-size: letter-size; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
     if pic.has-photo: Image { source: pic.photo; width: 100%; height: 100%; image-fit: fill; }
 }
 
@@ -44,19 +45,20 @@ export component Bubble inherits Rectangle {
     callback clicked();
     min-height: min-h;
     border-radius: C.bubble;
-    background: !enabled ? #D9DCD6 : ta.pressed ? fill.darker(15%) : ta.has-hover ? fill.darker(6%) : fill;
+    // Android BubbleButton: flat (elevation only on Paper), disabled #DCDFDA / #6B7178, 20dp side padding
+    background: !enabled ? #DCDFDA : ta.pressed ? fill.darker(15%) : ta.has-hover ? fill.darker(6%) : fill;
     border-width: fill == C.paper ? 1px : 0px; border-color: C.line;
-    drop-shadow-blur: enabled && fill != C.paper ? 3px : 0px; drop-shadow-color: #00000026; drop-shadow-offset-y: 1px;
+    drop-shadow-blur: enabled && fill == C.paper ? 2px : 0px; drop-shadow-color: #0000001a; drop-shadow-offset-y: 1px;
     animate background { duration: 120ms; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } mouse-cursor: pointer; }
     VerticalLayout {
-        alignment: center; padding-left: 16px; padding-right: 16px;
+        alignment: center; padding-left: 20px; padding-right: 20px;
         HorizontalLayout {
             alignment: center; spacing: 10px;
-            if has-icon: Ico { source: icon; tint: enabled ? text-color : #8A9097; width: 28px; height: 28px; y: (parent.height - self.height) / 2; }
-            Text { text: root.text; color: enabled ? text-color : #8A9097; font-size: root.font-size; font-weight: 700; vertical-alignment: center; overflow: elide; }
+            if has-icon: Ico { source: icon; tint: enabled ? text-color : #6B7178; width: 28px; height: 28px; y: (parent.height - self.height) / 2; }
+            Text { text: root.text; color: enabled ? text-color : #6B7178; font-size: root.font-size; font-weight: 700; vertical-alignment: center; overflow: elide; }
         }
-        if sub != "": Text { text: root.sub; color: enabled ? text-color : #8A9097; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
+        if sub != "": Text { text: root.sub; color: enabled ? text-color : #6B7178; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
     }
 }
 
@@ -67,14 +69,15 @@ export component Outline inherits Rectangle {
     in property <bool> has-icon: false;
     in property <color> fg: C.primary;
     callback clicked();
-    min-height: 64px;
-    border-radius: C.bubble; border-width: 2px; border-color: fg.transparentize(60%);
+    // Android OutlineBubble: TAP min height, 2dp solid border, 26dp icon, 20sp bold label
+    min-height: C.tap;
+    border-radius: C.bubble; border-width: 2px; border-color: fg;
     background: ta.pressed ? C.primary-soft : ta.has-hover ? #F6FAF9 : C.paper;
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
     HorizontalLayout {
         alignment: center; spacing: 8px; padding-left: 18px; padding-right: 18px;
-        if has-icon: Ico { source: icon; tint: fg; y: (parent.height - self.height) / 2; }
-        Text { text: root.text; color: fg; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+        if has-icon: Ico { source: icon; tint: fg; width: 26px; height: 26px; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: fg; font-size: 20px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
     }
 }
 
@@ -104,7 +107,7 @@ export component BackBar inherits Rectangle {
     HorizontalLayout {
         padding-left: 8px; padding-right: 16px; spacing: 8px; alignment: start;
         RoundIcon { icon: Icons.arrow-back; y: (parent.height - self.height) / 2; clicked => { root.back(); } }
-        Text { text: root.title; font-size: 24px; font-weight: 600; color: C.ink; vertical-alignment: center; }
+        Text { text: root.title; font-size: 26px; font-weight: 700; color: C.ink; vertical-alignment: center; }
         @children
     }
 }
@@ -121,6 +124,7 @@ export component Para inherits Text {
 }
 
 // Text field with label (Field) — a simple, Compose-like outlined input.
+// Android Field = Material 3 OutlinedTextField: label inside the box, floats onto the border when focused or filled.
 export component Field inherits Rectangle {
     in property <string> label;
     in-out property <string> text;
@@ -128,25 +132,33 @@ export component Field inherits Rectangle {
     in property <string> error;
     in property <bool> numeric: false;
     in property <bool> password: false;
-    in property <length> font-size: 22px;
+    in property <length> font-size: 19px;
+    in property <bool> big: false;         // Android big = headlineMedium (28sp ExtraBold)
     callback edited(string);
     callback accepted();
+    property <bool> floated: inp.has-focus || root.text != "";
+    property <color> accent: root.error != "" ? C.danger : inp.has-focus ? C.primary : C.muted;
     min-height: col.preferred-height;
     col := VerticalLayout {
-        spacing: 4px;
-        Text { text: root.label; font-size: 15px; color: root.error != "" ? C.danger : inp.has-focus ? C.primary : C.muted; font-weight: 600; }
+        spacing: 4px; padding-top: 8px;
         Rectangle {
             height: 64px; border-radius: 16px; background: C.paper;
-            border-width: inp.has-focus ? 2px : 1px; border-color: root.error != "" ? C.danger : inp.has-focus ? C.primary : #C9CEC6;
+            border-width: inp.has-focus || root.error != "" ? 2px : 1px; border-color: root.error != "" ? C.danger : inp.has-focus ? C.primary : #D5D9D1;
             inp := TextInput {
                 x: 16px; width: parent.width - 32px; height: parent.height;
-                text <=> root.text; font-size: root.font-size; color: C.ink; vertical-alignment: center; single-line: true;
+                text <=> root.text; font-size: root.big ? 28px : root.font-size; font-weight: root.big ? 800 : 400; color: C.ink; vertical-alignment: center; single-line: true;
                 input-type: root.password ? InputType.password : root.numeric ? InputType.decimal : InputType.text;
                 edited => { root.edited(self.text); }
                 accepted => { root.accepted(); }
             }
+            if root.label != "": Rectangle {
+                x: floated ? 12px : 12px; y: floated ? -self.height / 2 : (parent.height - self.height) / 2;
+                width: min(lt.preferred-width + 8px, parent.width - 24px); height: lt.preferred-height;
+                background: floated ? C.paper : transparent;
+                lt := Text { x: 4px; width: parent.width - 8px; text: root.label; font-size: floated ? 14px : 18px; color: floated ? accent : root.error != "" ? C.danger : C.muted; overflow: elide; }
+            }
         }
-        if root.error != "" || root.help != "": Text { text: root.error != "" ? root.error : root.help; font-size: 14px; color: root.error != "" ? C.danger : C.muted; wrap: word-wrap; }
+        if root.error != "" || root.help != "": Text { x: 16px; text: root.error != "" ? root.error : root.help; font-size: 16px; color: root.error != "" ? C.danger : C.muted; wrap: word-wrap; }
     }
     public function focus-input() { inp.focus(); }
 }

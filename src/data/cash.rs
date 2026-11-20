@@ -36,11 +36,16 @@ pub struct View {
     pub drawer: Drawer, pub closed: Option<Closed>,
     /// Propina legal of the day (after returns) and the part paid in cash (already inside drawer.cash_sales).
     pub tip: i64, pub tip_cash: i64,
+    /// Propina inside today's SALES (`sales_total` is what was collected, propina included).
+    pub sales_tip: i64,
 }
 impl View {
     pub fn is_closed(&self) -> bool { self.closed.is_some() }
     pub fn refunds_total(&self) -> i64 { self.refunds.iter().map(|r| r.amount()).sum() }
-    pub fn net_total(&self) -> i64 { self.sales_total - self.refunds_total() }
+    /// "Ventas en el día" without propina — same rule as Reportes "Total vendido": propina belongs to the staff and is shown apart.
+    pub fn sales_no_tip(&self) -> i64 { self.sales_total - self.sales_tip }
+    /// Sold minus returned, without propina (returned propina is out too) — equals Reportes "Total vendido" for today.
+    pub fn net_total(&self) -> i64 { self.sales_total - self.refunds_total() - self.tip }
     /// 1 = invite to open, 3 = ready to count and close, 0 = day done.
     pub fn active_step(&self) -> i32 { if self.closed.is_some() { 0 } else if !self.opened_by_user { 1 } else { 3 } }
 }
@@ -157,6 +162,7 @@ pub fn cuadre<Z: TimeZone>(c: &Connection, z: &Z) -> Result<View> {
         AND s.created_at >= ? AND s.created_at < ? AND s.id {LIVE} AND (s.kind='SALE' OR q.voided_at IS NULL)"), [&from, &to])?;
     let tip = tip_rows.iter().map(|r| r.l("t")).sum();
     let tipc = tip_rows.iter().map(|r| tip_cash(r.l("t"), r.l("g"), r.l("c"))).sum();
+    let sales_tip = scalar(c, &format!("SELECT COALESCE(SUM(s.tip_minor),0) FROM sales s WHERE s.kind='SALE' AND s.created_at >= ? AND s.created_at < ? AND s.id {LIVE}"), [&from, &to])?;
     Ok(View {
         sales_total: mix.values().sum(), by_method: mix, tickets, refunds: refunds(c, &from, &to)?,
         opened_by_user: s.as_ref().is_some_and(|r| r.str("opened_by_user_at").is_some()),
@@ -164,7 +170,7 @@ pub fn cuadre<Z: TimeZone>(c: &Connection, z: &Z) -> Result<View> {
         session_started_before_today: s.as_ref().and_then(|r| r.str("opened_at")).is_some_and(|o| local_date(&o, z) < td),
         drawer: drawer_v,
         closed: if closed_today { s.as_ref().map(|r| Closed { closed_at: r.s("closed_at"), expected: r.l("expected_minor"), counted: r.l("counted_minor") }) } else { None },
-        tip, tip_cash: tipc,
+        tip, tip_cash: tipc, sales_tip,
     })
 }
 

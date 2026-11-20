@@ -99,6 +99,8 @@ pub fn touch(c: &Connection, now: i64) {
 /// RNC/name typed by the owner when the DGII setup has none yet.
 pub fn manual_rnc(c: &Connection) -> (Option<String>, Option<String>) { (repos::setting(c, "sub.rnc"), repos::setting(c, "sub.name")) }
 pub fn save_manual(c: &Connection, rnc: &str, name: &str) { let _ = repos::set_setting(c, "sub.rnc", Some(rnc)); let _ = repos::set_setting(c, "sub.name", Some(name)); }
+/// RNC of the DGII setup (business profile), or None. The subscription must use this one.
+pub fn dgii_rnc(c: &Connection) -> Option<String> { repos::business(c).map(|b| b.rnc).filter(|r| !r.is_empty()) }
 /// RNC + name of this business: the DGII setup, else what the owner typed.
 pub fn identity(c: &Connection) -> (Option<String>, Option<String>) {
     match repos::business(c) { Some(b) if !b.rnc.is_empty() => (Some(b.rnc), Some(b.trade_name.filter(|t| !t.is_empty()).unwrap_or(b.legal_name))), _ => manual_rnc(c) }

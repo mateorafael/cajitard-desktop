@@ -83,7 +83,7 @@ jobs:
           sed "s/__VERSION__/$V/g" packaging/macos/Info.plist > $APP/Contents/Info.plist
           codesign --force --deep -s - $APP
           mkdir -p dmg && cp -R $APP dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname CajitaRD -srcfolder dmg -ov -format UDZO dist/CajitaRD-$V-mac-universal.dmg
+          hdiutil create -volname CajitaRD -srcfolder dmg -ov -format ULMO dist/CajitaRD-$V-mac-universal.dmg
           rm -rf $APP && ls -l dist
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: dist/*.dmg, retention-days: 14 }

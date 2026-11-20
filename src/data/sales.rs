@@ -36,6 +36,14 @@ pub fn correctable(c: &Connection, sale_id: &str) -> Result<bool> {
 /// "Borrar/Anular" inside the window (NO_ENCF → VOID row; ANECF → VOID + number to annul; delivered → automatic NC 34).
 pub fn void_in_window(c: &mut Connection, sale_id: &str, key: &str) -> Result<VoidResult> {
     let tx = c.transaction()?;
+    let r = void_in_window_in(&tx, sale_id, key)?;
+    tx.commit()?;
+    Ok(r)
+}
+
+/// Body of [void_in_window] inside the caller's transaction (no commit here).
+pub fn void_in_window_in(tx: &Connection, sale_id: &str, key: &str) -> Result<VoidResult> {
+    let tx = tx;
     if one(&tx, "SELECT id FROM sales WHERE idempotency_key=?", [key])?.is_some() { return Ok(VoidResult::Done); }
     if !correctable(&tx, sale_id)? { return Ok(VoidResult::AlreadySent); }
     let q = one(&tx, "SELECT * FROM e_cf_queue WHERE sale_id=?", [sale_id])?.ok_or_else(|| anyhow!("no queue row"))?;
@@ -43,15 +51,13 @@ pub fn void_in_window(c: &mut Connection, sale_id: &str, key: &str) -> Result<Vo
     if q.str("encf").is_some() && q.str("delivered_at").is_some() {
         tx.execute("UPDATE e_cf_queue SET hold_until=NULL, void_mode='NC34', updated_at=? WHERE id=?", params![now, q.s("id")])?;
         let method = one(&tx, "SELECT method FROM payments WHERE sale_id=? ORDER BY amount_minor DESC LIMIT 1", [sale_id])?.map(|r| r.s("method")).unwrap_or_else(|| "CASH".into());
-        refund_in(&tx, sale_id, &method, key)?;
-        tx.commit()?;
+        refund_in(tx, sale_id, &method, key)?;
         return Ok(VoidResult::CreditNote);
     }
     let mode = if q.str("encf").is_none() { "NO_ENCF" } else { "ANECF" };
     tx.execute("UPDATE e_cf_queue SET state='DEAD', voided_at=?, void_mode=?, hold_until=NULL, last_error=NULL, updated_at=? WHERE id=?", params![now, mode, now, q.s("id")])?;
     if let Some(e) = q.str("encf") { tx.execute("UPDATE encf_allocations SET state='VOID_PENDING_ANECF' WHERE encf=?", [e])?; }
-    reverse(&tx, sale_id, "VOID", key, None)?;
-    tx.commit()?;
+    reverse(tx, sale_id, "VOID", key, None)?;
     Ok(if mode == "NO_ENCF" { VoidResult::Deleted } else { VoidResult::NumberVoided })
 }
 
@@ -122,11 +128,17 @@ pub fn lines(c: &Connection, id: &str) -> Result<Vec<Row>> { query(c, "SELECT * 
 pub fn payments(c: &Connection, id: &str) -> Result<Vec<Row>> { query(c, "SELECT * FROM payments WHERE sale_id=?", [id]) }
 
 /// "Editar": rebuilds a cart from a saved sale so the corrected sale charges the same per line (discounts folded into the price).
+/// The price is the pre-ITBIS net: the sale-level ITBIS toggle adds the tax back on top (EditCart.fromLines, 0.9.20).
 pub fn edit_cart(lines: &[Row]) -> Vec<CartLine> {
     lines.iter().map(|l| {
-        let qty = l.l("qty_milli"); let charge = l.l("net_minor") + l.l("itbis_minor");
-        let mut c = CartLine::new(&ids::uuid_v7(), &l.s("description"), qty, money::div_round(charge * 1000, qty),
-            TaxClass::parse(&l.s("tax_class")).unwrap_or(TaxClass::ItbisStandard), l.l("tax_rate_bp") as i32).inclusive(true);
+        let qty = l.l("qty_milli"); let net = l.l("net_minor");
+        // Folding the discount into the unit price can be a cent off (e.g. 3 × 33.33 − 10%): then keep the price and carry the exact discount.
+        let folded = money::div_round(net * 1000, qty);
+        let unit = l.long("unit_price_minor").unwrap_or(folded); let gross = l.long("gross_minor").unwrap_or(net);
+        let fold_ok = money::extend(qty, folded) == net || money::extend(qty, unit) != gross || gross < net;
+        let mut c = CartLine::new(&ids::uuid_v7(), &l.s("description"), qty, if fold_ok { folded } else { unit },
+            TaxClass::parse(&l.s("tax_class")).unwrap_or(TaxClass::ItbisStandard), l.l("tax_rate_bp") as i32)
+            .with_discount(if fold_ok { None } else { Some(crate::core::cart::Discount::Amount(gross - net)) });
         c.item_id = l.str("item_id"); c.unit = l.str("unit").unwrap_or_else(|| "UND".into());
         c.unit_cost_minor = l.long("unit_cost_minor"); c.is_open_amount = l.l("is_open_amount") == 1;
         c

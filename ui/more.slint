@@ -1,0 +1,90 @@
+// Opciones → Respaldo, Buscar actualizaciones (same screens as Android UpdateUi.kt BackupScreen / UpdatesScreen).
+import { C, T, Icons } from "theme.slint";
+import { Ico, Bubble, Outline, BackBar, Card, Para } from "widgets.slint";
+import { Dialog } from "kit.slint";
+
+export global Bk {
+    in property <string> msg;
+    in property <bool> msg-ok;
+    in property <bool> ask;              // "¿Seguro?" before replacing everything
+    callback no();
+    callback back();
+    callback export();
+    callback import();                   // pick a file → ask
+    callback yes();
+}
+
+export component BackupScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("backup_title"); back => { Bk.back(); } }
+        Flickable { vertical-stretch: 1; content-height: bc.preferred-height + 32px;
+            bc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start;
+                Card {
+                    Para { text: T.t("backup_intro"); }
+                    Rectangle { height: 0px; }
+                    Bubble { text: T.t("backup_export"); clicked => { Bk.export(); } }
+                    Rectangle { height: 0px; }
+                    Outline { text: T.t("backup_import"); clicked => { Bk.import(); } }
+                    Rectangle { height: 0px; }
+                    Para { text: T.t("backup_note"); color: C.muted; }
+                    if Bk.msg != "": Text { text: Bk.msg; font-size: 20px; font-weight: 700; color: Bk.msg-ok ? C.ok : C.danger; wrap: word-wrap; }
+                } } }
+    }
+    if Bk.ask: Dialog { width: parent.width; height: parent.height; title: T.t("backup_import"); body: T.t("backup_confirm"); ok-text: T.t("backup_yes"); ok-fill: C.danger;
+        ok => { Bk.yes(); } cancel => { Bk.no(); } }
+}
+
+export global Ud {
+    in property <string> current;        // "Tu versión: 0.5.5"
+    in property <bool> checking;
+    in property <int> result;            // 0 nothing yet · 1 up to date · 2 offline
+    in property <bool> has-new;
+    in property <string> version-line;   // "Versión 0.5.6 · tú tienes la 0.5.5"
+    in property <[string]> notes;
+    in property <bool> busy;             // downloading / installing
+    in property <string> status;
+    in property <string> error;
+    in property <bool> cart-busy;        // a sale is open: finish it first
+    callback back();
+    callback check-now();
+    callback update-now();
+}
+
+export component UpdatesScreen inherits Rectangle {
+    background: C.bg;
+    VerticalLayout {
+        BackBar { title: T.t("upd_menu"); back => { Ud.back(); } }
+        Flickable { vertical-stretch: 1; content-height: uc.preferred-height + 32px;
+            uc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 12px;
+                Card {
+                    Text { text: Ud.current; font-size: 22px; font-weight: 700; color: C.ink; }
+                    Para { text: T.t("upd_auto"); color: C.muted; }
+                    Rectangle { height: 0px; }
+                    Bubble { text: Ud.checking ? T.t("upd_checking") : T.t("upd_check_now"); enabled: !Ud.checking && !Ud.busy; clicked => { Ud.check-now(); } }
+                    if Ud.result == 1 && !Ud.has-new: Text { text: T.t("upd_uptodate"); font-size: 20px; font-weight: 700; color: C.ok; wrap: word-wrap; }
+                    if Ud.result == 2: Text { text: T.t("upd_offline"); font-size: 20px; font-weight: 700; color: C.warn; wrap: word-wrap; }
+                }
+                if Ud.has-new && Ud.cart-busy: Rectangle { border-radius: 999px; background: C.accent-soft; border-width: 1px; border-color: #F5D7A8; height: 56px;
+                    HorizontalLayout { padding-left: 18px; padding-right: 18px; spacing: 10px;
+                        Rectangle { width: 10px; height: 10px; border-radius: 5px; background: C.accent; y: (parent.height - self.height) / 2; }
+                        Text { text: T.t("upd_finish_sale"); font-size: 16px; font-weight: 500; color: C.ink; vertical-alignment: center; } } }
+                if Ud.has-new: Rectangle { border-radius: 24px; background: C.paper; clip: true; height: nc.preferred-height;
+                    drop-shadow-blur: 6px; drop-shadow-color: #00000022; drop-shadow-offset-y: 2px;
+                    Rectangle { x: 0; width: 10px; height: parent.height; background: C.accent; }
+                    nc := HorizontalLayout { x: 10px; width: parent.width - 10px; padding: 18px; spacing: 16px;
+                        Rectangle { width: 64px; height: 64px; border-radius: 32px; background: C.accent-soft; y: 18px;
+                            Ico { source: Icons.system-update; tint: C.warn; width: 36px; height: 36px; } }
+                        VerticalLayout { horizontal-stretch: 1; spacing: 4px; alignment: start;
+                            Text { text: T.t("upd_title"); font-size: 23px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                            Text { text: Ud.version-line; font-size: 17px; color: C.muted; wrap: word-wrap; }
+                            if Ud.notes.length > 0: Text { text: T.t("upd_whats_new"); font-size: 18px; font-weight: 700; color: C.ink; }
+                            for n in Ud.notes: Text { text: "•  " + n; font-size: 18px; color: C.ink; wrap: word-wrap; }
+                            Rectangle { height: 8px; }
+                            if Ud.status != "": Text { text: Ud.status; font-size: 18px; font-weight: 700; color: C.primary-dark; wrap: word-wrap; }
+                            if Ud.error != "": Text { text: Ud.error; font-size: 18px; color: C.danger; wrap: word-wrap; }
+                            if !Ud.busy: Bubble { text: Ud.error != "" ? T.t("upd_retry") : T.t("upd_update"); enabled: !Ud.cart-busy; clicked => { Ud.update-now(); } }
+                        } } }
+            } }
+    }
+}

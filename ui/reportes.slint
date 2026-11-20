@@ -1,7 +1,7 @@
 // Reportes: hero total vs previous period, KPIs, chart, formas de pago, más vendidos, horas pico, carpetas, detalle, PDF/Excel — ReportsScreen.kt.
 import { C, T, Icons } from "theme.slint";
 import { Pic, Picture, Ico, Bubble, Outline, BackBar, Card, Para, Field } from "widgets.slint";
-import { Chip, L2, Tone, SmallChip, Section, Line2, CardTitle, Dialog } from "kit.slint";
+import { Chip, L2, Tone, SmallChip, PeriodChip, Section, Line2, CardTitle, Dialog } from "kit.slint";
 
 export struct Kpi { label: string, value: string, sub: string, color: color, icon: image }
 export struct Bar { h: float, label: string, sel: bool, show-label: bool }
@@ -9,6 +9,7 @@ export struct Share { label: string, pct: string, amount: string, color: color, 
 export struct TopV { pic: Pic, rank: int, name: string, amount: string, frac: float, qty: string }
 
 export global Rp {
+    callback invoices();
     in property <[Chip]> periods;
     in property <string> label;
     in property <string> total;
@@ -101,9 +102,11 @@ component ShareRow inherits HorizontalLayout {
 export component ReportesScreen inherits Rectangle {
     background: C.bg;
     VerticalLayout {
-        BackBar { title: T.t("analytics"); back => { Rp.back(); } }
-        HorizontalLayout { padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 4px; spacing: 8px; alignment: start;
-            for p[i] in Rp.periods: SmallChip { h: 56px; text: p.label; on: p.on; clicked => { Rp.period(i); } } }
+        BackBar { title: T.t("analytics"); back => { Rp.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            Outline { y: (parent.height - self.height) / 2; text: T.t("invoices"); icon: Icons.receipt-long; has-icon: true; clicked => { Rp.invoices(); } } }
+        HorizontalLayout { padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px; spacing: 8px; alignment: start;
+            for p[i] in Rp.periods: PeriodChip { text: p.label; on: p.on; has-icon: i == Rp.periods.length - 1; icon: Icons.calendar-month; clicked => { Rp.period(i); } } }
         Flickable { vertical-stretch: 1;
             VerticalLayout { padding: 16px; spacing: 16px;
                 Rectangle { border-radius: 28px; background: @linear-gradient(90deg, #14918A 0%, C.primary-dark 100%); clip: true;

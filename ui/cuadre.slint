@@ -19,6 +19,7 @@ export global Cq {
     in property <bool> open-ok;
     // step 2
     in property <string> sales;
+    in property <string> total-with-tip;
     in property <string> tickets;
     in property <[L2]> methods;
     in property <string> tip;
@@ -96,7 +97,7 @@ export component CuadreScreen inherits Rectangle {
     VerticalLayout {
         BackBar { title: T.t("cash"); back => { Cq.back(); } }
         Flickable { vertical-stretch: 1;
-            VerticalLayout { padding: 24px; spacing: 16px;
+            VerticalLayout { padding: 24px; spacing: 16px; alignment: start;
                 if Cq.never-blocks: Text { text: T.t("cq_never_blocks"); font-size: 17px; color: C.muted; }
                 HorizontalLayout { spacing: 16px;
                     StepCard { horizontal-stretch: 1; preferred-width: 1px; n: 1; title: T.t("cq_step1"); active: Cq.active == 1; done: Cq.s1-done;
@@ -111,6 +112,9 @@ export component CuadreScreen inherits Rectangle {
                     StepCard { horizontal-stretch: 1; preferred-width: 1px; n: 2; title: T.t("cq_step2"); active: false; done: Cq.closed-view;
                         Text { text: Cq.sales; font-size: 44px; font-weight: 800; color: C.primary-dark; }
                         Para { text: Cq.tickets; color: C.muted; font-size: 18px; }
+                        if Cq.total-with-tip != "": HorizontalLayout { padding-left: 4px; padding-right: 4px;
+                            Text { text: T.t("cq_total_with_tip"); font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                            Text { text: Cq.total-with-tip; font-size: 17px; font-weight: 800; color: C.ink; } }
                         if Cq.methods.length > 0: Rectangle { border-radius: 18px; background: C.bg;
                             VerticalLayout { padding-left: 16px; padding-right: 16px; padding-top: 10px; padding-bottom: 10px; spacing: 4px;
                                 for m in Cq.methods: Line2 { d: m; } } }

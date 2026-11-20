@@ -29,9 +29,11 @@ pub struct Plat {
     /// Ask where to save `name`; None = cancelled.
     pub save_file: Rc<dyn Fn(&str, Pick)>,
     pub pick_p12: Rc<dyn Fn(Pick)>,
+    /// Respaldo: pick a .cajita file to restore.
+    pub pick_backup: Rc<dyn Fn(Pick)>,
 }
 impl Plat {
-    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|cb| cb(None)), copy: Rc::new(|_| {}), pick_image: Rc::new(|cb| cb(None)), save_file: Rc::new(|n, cb| cb(Some(std::env::temp_dir().join(n)))), pick_p12: Rc::new(|cb| cb(None)) } }
+    pub fn headless() -> Plat { Plat { pick_zip: Rc::new(|cb| cb(None)), copy: Rc::new(|_| {}), pick_image: Rc::new(|cb| cb(None)), save_file: Rc::new(|n, cb| cb(Some(std::env::temp_dir().join(n)))), pick_p12: Rc::new(|cb| cb(None)), pick_backup: Rc::new(|cb| cb(None)) } }
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +50,12 @@ pub struct FolderDraft { pub id: Option<String>, pub name: String, pub art: usiz
 #[derive(Default)]
 pub struct Ops {
     pub stack: Vec<String>,
+    /// Respaldo: last message (text, ok) and the file waiting for "Sí, recuperar".
+    pub bk_msg: Option<(String, bool)>, pub bk_pending: Option<std::path::PathBuf>,
+    /// Buscar actualizaciones screen: checking now, and the last answer (0 none · 1 up to date · 2 offline).
+    pub upd_checking: bool, pub upd_result: i32,
+    /// Inventario / Facturas recibidas selection.
+    pub ex: super::extras::ExState,
     pub replacing: Option<Replacing>,
     pub prefill_buyer: Option<String>,
     pub inv_period: usize, pub inv_custom: Option<(NaiveDate, NaiveDate)>, pub inv_status: Option<InvStatus>, pub inv_types: BTreeSet<i64>, pub inv_search: String, pub inv_limit: i64,
@@ -126,7 +134,7 @@ impl App {
         let img = if img.width() > 1024 { img.resize(1024, 1024, image::imageops::FilterType::Triangle) } else { img };
         img.save_with_format(self.logo_path(), image::ImageFormat::Png)?; Ok(())
     }
-    pub fn logo_image(&self) -> Option<Image> { Image::load_from_path(&self.logo_path()).ok().filter(|_| self.logo_path().exists()) }
+    pub fn logo_image(&self) -> Option<Image> { let p = self.logo_path(); if !p.exists() { return None; } Image::load_from_path(&p).ok() }
     /// ReceiptLoader.logo: 256 px on 58 mm ESC/POS, 384 on 80 mm, 128 px on label printers (4" / ZPL).
     pub fn logo_raster(&self, paper_mm: u32, lang: Option<&str>) -> Option<Block> {
         let src = image::open(self.logo_path()).ok()?.to_rgba8();
@@ -206,9 +214,14 @@ impl App {
         if !sales::correctable(&self.conn, id)? { self.toast = self.t("hold_too_late"); return Ok(()); }
         let s = sales::sale(&self.conn, id)?.ok_or_else(|| anyhow::anyhow!("sale not found"))?;
         let q = invoices::detail(&self.conn, id)?.map(|d| d.sale);
-        let lines = sales::edit_cart(&sales::lines(&self.conn, id)?);
+        let rows = sales::lines(&self.conn, id)?; let lines = sales::edit_cart(&rows);
+        // Same rate as the sale being corrected: 16% if its taxed lines were canasta básica, 18% if standard, none if exento.
+        let taxed: Vec<_> = rows.iter().filter(|r| r.l("itbis_minor") != 0).collect();
+        let was16 = !taxed.is_empty() && taxed.iter().all(|r| r.s("tax_class") == TaxClass::ItbisReduced.name());
         self.clear_cart(); self.cart = lines;
         self.tip_waived = self.tip_on && s.l("tip_minor") == 0; // keep the original sale's "para llevar" choice
+        let had_itbis = s.l("itbis_minor") != 0; // same ITBIS choice as the sale being corrected (not saved as the default)
+        self.itbis_on = had_itbis && !was16; self.itbis16_on = had_itbis && was16;
         let label = q.and_then(|q| q.str("encf")).unwrap_or_else(|| money::format_rd(s.l("total_minor") + s.l("tip_minor")));
         self.ops.replacing = Some(Replacing { sale_id: id.into(), label, rnc: s.str("buyer_rnc"), buyer: s.str("buyer_name") });
         self.home();
@@ -289,7 +302,7 @@ impl App {
 
     // ---------- productos ----------
     pub fn new_item(&mut self, folder: Option<String>) {
-        self.ops.ei = Some(ItemDraft { id: ids::uuid_v7(), is_new: true, cat: folder, tc: Some(TaxClass::ItbisStandard), kind: "PRODUCT".into(), unit: "UND".into(), incl: true, sort: self.items.len() as i64, ..Default::default() });
+        self.ops.ei = Some(ItemDraft { id: ids::uuid_v7(), is_new: true, cat: folder, tc: Some(TaxClass::ItbisStandard), kind: "PRODUCT".into(), unit: "UND".into(), incl: false, sort: self.items.len() as i64, ..Default::default() });
         self.ops.pending_item = Some(None);
         self.go("item");
     }
@@ -378,7 +391,7 @@ impl App {
     pub fn sync_ops(&mut self, ui: &AppWindow) {
         let pos = ui.global::<Pos>();
         pos.set_replacing(ss(self.ops.replacing.as_ref().map(|r| self.t("hold_editing").replace("{x}", &r.label)).unwrap_or_default()));
-        if let Some(b) = self.ops.prefill_buyer.take() { ui.global::<Co>().set_buyer(ss(b)); }
+        if let Some(b) = self.ops.prefill_buyer.take() { let co = ui.global::<Co>(); co.set_buyer(ss(b)); co.set_split_amt(ss("")); co.set_pay_ref(ss("")); co.set_typing(ss("")); }
         self.enter(ui);
         let r = match self.screen.as_str() {
             "invoices" => self.sync_invoices(ui), "invoice" => self.sync_invoice(ui), "sales" => self.sync_sales(ui), "cash" => self.sync_cash(ui),
@@ -487,7 +500,8 @@ impl App {
         }));
         c.set_s1_can_fix(!closed_view);
         c.set_open_ok(money::parse_minor(&o.cq_open_amt.replace(',', "")).is_some_and(|m| m >= 0));
-        c.set_sales(ss(money::format_rd(v.sales_total)));
+        c.set_sales(ss(money::format_rd(v.sales_no_tip()))); // without propina, like Reportes "Total vendido"
+        c.set_total_with_tip(ss(if v.sales_tip != 0 { money::format_rd(v.sales_total) } else { String::new() }));
         c.set_tickets(ss(match v.tickets { 0 => t("cq_no_sales"), 1 => t("cq_sales_one"), n => i18n::fmt(&t("cq_sales_n"), &[&n.to_string()]) }));
         c.set_methods(model(f::METHODS.iter().filter_map(|m| v.by_method.get(*m).filter(|a| **a != 0).map(|a| L2 { l: ss(t(&format!("pay_{m}"))), r: ss(money::format_rd(*a)), big: false, tone: if *m == "CASH" { 0 } else { 1 } })).collect()));
         c.set_tip(ss(if v.tip != 0 { money::format_rd(v.tip) } else { String::new() }));
@@ -553,7 +567,7 @@ impl App {
             kpi(t("refunds"), money::format_rd(b.refunds_minor.abs()), String::new(), 0xB42318, ic.get_undo()),
             kpi(t("net_sales"), money::format_rd(b.net_minor), t("rp_k_net_sub"), 0x15803D, ic.get_payments()),
         ];
-        if s.tip_minor != 0 { k.push(kpi(t("tip_line"), money::format_rd(s.tip_minor), t("tip_kpi_sub"), 0xB45309, ic.get_volunteer_activism())); }
+        if s.tip_minor != 0 { k.push(kpi(t("tip_line"), money::format_rd(s.tip_minor), i18n::fmt(&t("rep_total_with_tip"), &[&money::format_rd(s.total_minor + s.tip_minor)]), 0xB45309, ic.get_volunteer_activism())); }
         if let Some(c) = b.cogs_minor { k.push(kpi(t("rp_k_profit"), money::format_rd(b.net_minor - c), t("rp_k_profit_sub"), 0x7C3AED, ic.get_savings())); }
         let mut k2: Vec<Kpi> = k.split_off(4.min(k.len()));
         if !k2.is_empty() { while k2.len() < 4 { k2.push(Kpi { label: ss(""), value: ss(""), sub: ss(""), color: Color::default(), icon: Image::default() }); } }
@@ -587,7 +601,7 @@ impl App {
         // más vendidos
         let tmax = s.top.iter().map(|p| p.net_minor).max().unwrap_or(1).max(1);
         let tops = s.top.clone();
-        let top: Vec<TopV> = tops.iter().enumerate().map(|(i, p)| TopV { pic: self.pic(&p.name, &p.image, Shape::Row), rank: i as i32 + 1, name: ss(&p.name), amount: ss(money::format_rd(p.net_minor)),
+        let top: Vec<TopV> = tops.iter().enumerate().map(|(i, p)| TopV { pic: self.pic_art(&p.name, &p.image, &p.art, Shape::Row), rank: i as i32 + 1, name: ss(&p.name), amount: ss(money::format_rd(p.net_minor)),
             frac: p.net_minor as f32 / tmax as f32, qty: ss(i18n::fmt(&i18n::t(&lang, "rp_sold_qty"), &[&money::format_qty(p.qty_milli)])) }).collect();
         rp.set_top(model(top));
         // horas pico
@@ -616,9 +630,9 @@ impl App {
         let cat = ui.global::<Cat>();
         let names: HashMap<String, String> = self.cats.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
         let items = self.items.clone();
-        let rows: Vec<CatV> = items.iter().map(|i| CatV { id: ss(&i.id), pic: self.pic(&i.name, &i.image, Shape::Row), name: ss(&i.name),
-            sub: ss(format!("{}{}  ·  {}  ·  {}", money::format_rd(i.price_minor), if i.is_bulk() { format!(" / {}", i.unit.to_lowercase()) } else { String::new() },
-                i.category_id.as_ref().and_then(|c| names.get(c)).cloned().unwrap_or_else(|| self.t("no_folder")), self.t(&format!("short_{}", i.tax_class.name())))) }).collect();
+        let rows: Vec<CatV> = items.iter().map(|i| CatV { id: ss(&i.id), pic: self.pic_art(&i.name, &i.image, &i.art, Shape::Row), name: ss(&i.name),
+            sub: ss(format!("{}{}  ·  {}", money::format_rd(i.price_minor), if i.is_bulk() { format!(" / {}", i.unit.to_lowercase()) } else { String::new() },
+                i.category_id.as_ref().and_then(|c| names.get(c)).cloned().unwrap_or_else(|| self.t("no_folder")))) }).collect();
         cat.set_rows(model(rows));
         cat.set_folders(model(self.cats.iter().map(|c| FolderV { id: ss(&c.id), name: ss(&c.name), art: ss(c.art.clone().unwrap_or_default()),
             sub: ss(i18n::fmt(&self.t("products_count"), &[&self.items_in(&c.id).len().to_string()])) }).collect()));
@@ -631,9 +645,12 @@ impl App {
         e.set_title(ss(self.t(if d.is_new { "new_item" } else { "edit_item" }))); e.set_is_new(d.is_new);
         let name = e.get_name().to_string(); let price = e.get_price().to_string();
         let shown = if name.trim().is_empty() { "?".to_string() } else { name.trim().to_string() };
-        e.set_pic(self.pic(&shown, &d.image, Shape::Big)); e.set_has_photo(d.image.is_some());
+        e.set_pic(self.pic_art(&shown, &d.image, &d.art, Shape::Big)); e.set_has_photo(d.image.is_some());
+        let arts: Vec<Pic> = crate::app::ART_KEYS.iter().chain(crate::app::ART_EMOJIS.iter()).map(|a| self.pic_art(&shown, &None, &Some(a.to_string()), Shape::Row)).collect();
+        e.set_arts(model(arts));
         let pm = money::parse_minor(&price);
         e.set_price_err(ss(if !price.is_empty() && pm.is_none() { self.t("invalid_amount") } else { String::new() }));
+        e.set_price_label(ss(format!("{}{} {}", self.t("price"), if d.kind == "BULK" { format!(" / {}", d.unit.to_lowercase()) } else { " (RD$)".into() }, self.t("price_no_itbis"))));
         let mut fl = vec![chip(self.t("no_folder"), d.cat.is_none())];
         fl.extend(self.cats.iter().map(|c| chip(&c.name, d.cat.as_deref() == Some(&c.id))));
         e.set_folders(model(fl));
@@ -653,6 +670,14 @@ impl App {
         e.set_arts(model(FOLDER_ARTS.iter().map(ss).collect()));
         e.set_art(d.art as i32);
         e.set_delete_title(ss(c.map(|c| i18n::fmt(&self.t("delete_folder_q"), &[&c.name])).unwrap_or_default()));
+        // Android: live FolderTile preview on the left (name typed so far, chosen icon, the products inside)
+        let typed = e.get_name().to_string();
+        let name = if typed.trim().is_empty() { self.t("new_folder") } else { typed };
+        let inside: Vec<Item> = d.id.as_ref().map(|id| self.items_in(id).into_iter().cloned().collect()).unwrap_or_default();
+        let peeks: Vec<Pic> = inside.iter().take(3).map(|i| self.pic_art(&i.name, &i.image, &i.art, Shape::Circle)).collect();
+        let pic = self.pic(&name, &None, Shape::Tile);
+        e.set_preview(Tile { kind: 0, id: ss(""), name: ss(&name), sub: ss(i18n::fmt(&self.t("products_count"), &[&inside.len().to_string()])),
+            art: ss(FOLDER_ARTS.get(d.art).copied().unwrap_or("folder")), pic, count: 0, peeks: model(peeks) });
     }
     fn sync_settings(&mut self, ui: &AppWindow) -> Result<()> {
         let st = ui.global::<St>();
@@ -692,6 +717,10 @@ pub fn open_menu(a: &mut App, ui: &AppWindow, k: &str) -> bool {
         "sub_title" => { a.go("sub"); a.sub_enter(); }
         "settings" => { a.go("settings"); a.enter_settings(ui); }
         "taxes" => { a.go("taxes"); a.enter_taxes(ui); }
+        "stock" => { a.ops.ex = Default::default(); a.go("stock"); }
+        "ecf_queue" => a.go("ecf_queue"),
+        "help" => a.go("help"),
+        "received_invoices" => { a.ops.ex = Default::default(); a.go("received"); }
         _ => return false,
     }
     true
@@ -713,7 +742,6 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     // POS additions
     on!(Pos, on_cancel_edit, |a, ui| { a.cancel_edit(); });
     on!(Pos, on_add_new, |a, ui| { match a.sel.clone() { Some(f) => a.new_item(Some(f)), None => ui.global::<Pos>().set_chooser(true) } });
-    on!(Pos, on_load_demo, |a, ui| { if a.items.is_empty() && a.cats.is_empty() { let _ = repos::load_demo(&mut a.conn); let _ = a.reload(); } });
     on!(Pos, on_new_item, |a, ui| { a.new_item(None); });
     on!(Pos, on_new_folder, |a, ui| { a.new_folder(); });
     on!(Pos, on_edit_folder, |a, ui| { if let Some(f) = a.sel.clone() { a.edit_folder(&f); } });
@@ -777,6 +805,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Cq, on_reopen, |a, ui| { a.ops.cq_reopen = true; a.ops.cq_editing = true; });
     // Reportes
     on!(Rp, on_back, |a, ui| { a.back(); });
+    on!(Rp, on_invoices, |a, ui| { a.ops.inv_limit = PAGE; a.go("invoices"); });
     on!(Rp, on_period, |a, ui, i: i32| { let p = RPeriod::ALL[i as usize];
         if p == RPeriod::Custom { let rp = ui.global::<Rp>(); let td = cash::today(&Local); let (x, y) = a.ops.rp_custom.unwrap_or((td, td));
             rp.set_custom_from(ss(x.to_string())); rp.set_custom_to(ss(y.to_string())); rp.set_custom_open(true); } else { a.ops.rp_period = Some(p); } });
@@ -809,6 +838,9 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         }); } }));
         }); }
     on!(Ei, on_clear_photo, |a, ui| { if let Some(d) = a.ops.ei.as_mut() { d.image = None; } });
+    // "…o escoge un dibujo": a drawn art or an emoji instead of a photo (art = key; image cleared), like Android.
+    on!(Ei, on_pick_art, |a, ui, i: i32| { if let Some(d) = a.ops.ei.as_mut() {
+        if let Some(k) = crate::app::ART_KEYS.iter().chain(crate::app::ART_EMOJIS.iter()).nth(i as usize) { d.art = Some(k.to_string()); d.image = None; } } });
     on!(Ei, on_folder, |a, ui, i: i32| { let c = if i == 0 { None } else { a.cats.get(i as usize - 1).map(|c| c.id.clone()) }; if let Some(d) = a.ops.ei.as_mut() { d.cat = c; } });
     on!(Ei, on_set_tax, |a, ui, i: i32| { if let Some(d) = a.ops.ei.as_mut() { d.tc = Some([TaxClass::ItbisStandard, TaxClass::ItbisReduced, TaxClass::ItbisExempt][i as usize]); } });
     on!(Ei, on_set_kind, |a, ui, i: i32| { if let Some(d) = a.ops.ei.as_mut() { let k = ["PRODUCT", "SERVICE", "BULK"][i as usize]; d.kind = k.into();
@@ -821,12 +853,14 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Ei, on_do_remove, |a, ui| { if let Some(d) = a.ops.ei.take() { if !d.is_new { let _ = repos::deactivate_item(&a.conn, &d.id); let _ = a.reload(); } } ui.global::<Ei>().set_ask_remove(false); a.back(); });
     // Carpeta
     on!(Ef, on_back, |a, ui| { a.ops.ef = None; a.back(); });
+    on!(Ef, on_changed, |a, ui| { });
     on!(Ef, on_set_art, |a, ui, i: i32| { if let Some(d) = a.ops.ef.as_mut() { d.art = i as usize; } });
     on!(Ef, on_save, |a, ui| { let n = ui.global::<Ef>().get_name().to_string();
         if !n.trim().is_empty() { match a.save_folder(&n) { Ok(()) => { a.ops.ef = None; a.back(); } Err(e) => a.toast = e.to_string() } } });
     on!(Ef, on_do_delete, |a, ui| { ui.global::<Ef>().set_ask_delete(false); if let Err(e) = a.delete_folder() { a.toast = e.to_string(); } a.ops.ef = None; a.back(); });
     // Ajustes
     on!(St, on_back, |a, ui| { a.back(); });
+    on!(St, on_wizard, |a, ui| { a.open_wizard(&ui, 0); });
     on!(St, on_lang, |a, ui, l: SharedString| { a.set_lang(&l); });
     on!(St, on_tip_toggle, |a, ui| { let on = !a.tip_on; let _ = a.set_tip(on); });
     on!(St, on_save_texts, |a, ui| { let st = ui.global::<St>(); let (fo, d) = (st.get_footer().trim().to_string(), st.get_display().trim().to_string());

@@ -67,7 +67,7 @@ export component FacturasScreen inherits Rectangle {
         Flickable {
             vertical-stretch: 1;
             VerticalLayout {
-                padding: 16px; spacing: 10px;
+                padding: 16px; spacing: 10px; alignment: start;
                 HorizontalLayout { spacing: 8px;
                     for p[i] in Fx.periods: SmallChip { text: p.label; on: p.on; clicked => { Fx.period(i); } }
                     Rectangle { horizontal-stretch: 1; }
@@ -208,18 +208,16 @@ export component SalesScreen inherits Rectangle {
     VerticalLayout {
         BackBar { title: T.t("sales_history"); back => { Sh.back(); } }
         Flickable { vertical-stretch: 1;
-            VerticalLayout { padding: 16px; spacing: 8px;
+            // Android OpsScreens.SalesScreen: plain rows (no card), 72dp min, Ver + Devolución outline bubbles
+            VerticalLayout { padding: 12px; spacing: 0px; alignment: start;
                 if Sh.rows.length == 0: Card { Para { text: T.t("inv_empty"); color: C.muted; } }
-                for r in Sh.rows: Rectangle {
-                    height: 84px; border-radius: 18px; background: C.paper;
-                    HorizontalLayout { padding-left: 16px; padding-right: 12px; spacing: 8px;
-                        VerticalLayout { horizontal-stretch: 1; alignment: center;
-                            Text { text: r.title; font-size: 19px; font-weight: 700; color: r.refund ? C.danger : C.ink; }
-                            Text { text: r.sub; font-size: 15px; color: C.muted; overflow: elide; } }
-                        Outline { y: (parent.height - self.height) / 2; text: T.t("view"); clicked => { Sh.view(r.id); } }
-                        Outline { y: (parent.height - self.height) / 2; text: T.t("invoices"); clicked => { Sh.detail(r.id); } }
-                        if r.can-refund: Outline { y: (parent.height - self.height) / 2; text: T.t("refund"); fg: C.danger; clicked => { Sh.refund(r.id); } }
-                    }
+                for r in Sh.rows: HorizontalLayout {
+                    min-height: 88px; spacing: 6px;
+                    VerticalLayout { horizontal-stretch: 1; alignment: center;
+                        Text { text: r.title; font-size: 19px; font-weight: 700; color: C.ink; }
+                        Text { text: r.sub; font-size: 18px; color: C.muted; overflow: elide; } }
+                    Outline { y: (parent.height - self.height) / 2; text: T.t("view"); clicked => { Sh.view(r.id); } }
+                    if r.can-refund: Outline { y: (parent.height - self.height) / 2; text: T.t("refund"); clicked => { Sh.refund(r.id); } }
                 }
             }
         }

@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
         a.toast = match a.import_zip(std::path::Path::new(p)) { Ok(r) => format!("{} / {}", r.added + r.updated, r.folders_total), Err(e) => e.to_string() };
     }
     let ui = AppWindow::new()?;
-    let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file), pick_p12: Rc::new(pick_p12) };
+    let plat = app::Plat { pick_zip: Rc::new(pick_zip), copy: Rc::new(copy_text), pick_image: Rc::new(pick_image), save_file: Rc::new(save_file), pick_p12: Rc::new(pick_p12), pick_backup: Rc::new(pick_backup) };
     app::wire(&ui, state.clone(), plat);
     state.borrow_mut().sub_load();
     state.borrow_mut().sub_check(false); // launch check (red prompt if the countdown is running)
@@ -60,11 +60,16 @@ fn pick_image(cb: app::Pick) {
 #[cfg(feature = "desktop")]
 fn save_file(name: &str, cb: app::Pick) {
     let ext = name.rsplit('.').next().unwrap_or("").to_string();
-    let docs = directories::UserDirs::new().and_then(|u| u.document_dir().map(|d| d.to_path_buf()));
+    // Respaldo goes to Descargas like on Android; everything else to Documentos.
+    let docs = directories::UserDirs::new().and_then(|u| if ext == "cajita" { u.download_dir() } else { u.document_dir() }.map(|d| d.to_path_buf()));
     let mut d = rfd::AsyncFileDialog::new().set_title("CajitaRD — guardar").set_file_name(name).add_filter(ext.to_uppercase(), &[ext.as_str()]);
     if let Some(p) = docs { d = d.set_directory(p); }
     let _ = slint::spawn_local(async move { cb(d.save_file().await.map(|h| h.path().to_path_buf())); });
 }
+#[cfg(feature = "desktop")]
+fn pick_backup(cb: app::Pick) { dialog(rfd::AsyncFileDialog::new().set_title("CajitaRD — respaldo (.cajita)").add_filter("Respaldo CajitaRD", &["cajita"]).add_filter("*", &["*"]), cb) }
+#[cfg(not(feature = "desktop"))]
+fn pick_backup(cb: app::Pick) { cb(None) }
 #[cfg(not(feature = "desktop"))]
 fn pick_zip(cb: app::Pick) { cb(None) }
 #[cfg(not(feature = "desktop"))]
