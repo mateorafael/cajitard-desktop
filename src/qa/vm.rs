@@ -269,8 +269,8 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
 }
 #[test] fn i4_spanish_uses_tu_not_usted() {
     let (es, _) = maps();
-    let words = ["usted", "Usted", "su terminal", "Verifique", "Escriba", "Elija", "Revise", "Siga", "Seleccione", "Ingrese", "Presione", "Toque", "Necesita", "Guárdelos",
-        "Verifíquelos", "recibirá", "Confírmelos", "Permita", "Cuente", "le dieron", "le autorizó", "sus comprobantes", "su certificado", "su negocio", "su internet", "su proveedor", "su RNC", "Puede vender"];
+    let words = ["usted", "Usted", "su terminal", "Verifique", "Escriba", "escriba", "Elija", "elija", "Revise", "Siga", "Seleccione", "Ingrese", "Presione", "Toque", "Necesita un", "Guárdelos",
+        "Verifíquelos", "recibirá", "Confírmelos", "Permita", "Cuente", "Consulte", "llénelo", "Emparéjela", "impórtelo", "Empareje", "Cierre RLabel", "Si lo deja", "Cuando escribe ", "Active \"", "le dieron", "le autorizó", "sus comprobantes", "su certificado", "su negocio", "su internet", "su proveedor", "su RNC", "Puede vender"];
     let is_word = |v: &str, w: &str| v.match_indices(w).any(|(i, _)| {
         let before = v[..i].chars().last().is_none_or(|c| !c.is_alphanumeric()); let after = v[i + w.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric()); before && after });
     let bad: Vec<_> = es.iter().filter(|(k, v)| k.as_str() != "ecf_contingency_legend" && words.iter().any(|w| is_word(v, w))).map(|(k, v)| format!("{k}: {v}")).collect();
@@ -283,6 +283,11 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
     assert_eq!(t("sub_alert_title"), "PAGAR SUSCRIPCIÓN"); assert_eq!(t("sub_alert_lose"), "PERDERÁS ACCESO A LA DGII"); assert_eq!(t("sub_pay_now"), "Pagar ahora");
     assert_eq!(t("sub_wz_pay"), "Pagar con HandyPay"); assert!(t("sub_price_month").contains("ITBIS incluido"));
     assert_eq!(i18n::t("en", "zz_none"), "zz_none", "unknown key falls back to itself");
+}
+#[test] fn i6_sale_dates_use_dominican_time_not_raw_utc() {
+    assert_eq!(crate::fmt::local_time("2026-11-20T16:30:00Z"), "20/11/26 12:30");
+    assert_eq!(crate::fmt::receipt_time("2026-11-20T16:30:00Z"), "20-11-2026 12:30");
+    assert!(!crate::fmt::local_time("2026-11-20T16:30:00Z").contains("T16:30"));
 }
 
 // ---- QaR21Test (16 % × Editar × recibo, propina in Cuadre = Reportes, Dividir pago, RNC de la DGII)

@@ -104,7 +104,7 @@ pub fn load(c: &Connection, sale_id: &str, es: bool, t: &dyn Fn(&str) -> String)
     let pays = repos::payments(c, sale_id)?;
     // old simulated documents keep saying SIMULADO; nothing new can be simulated (0.9.22)
     let sim = c.query_row("SELECT track_id FROM e_cf_queue WHERE sale_id=?", [sale_id], |r| r.get::<_, Option<String>>(0)).ok().flatten().is_some_and(|t| t.starts_with("SIM-"));
-    let issued = chrono::DateTime::parse_from_rfc3339(&s.created_at).map(|d| d.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string()).unwrap_or(s.created_at.clone());
+    let issued = crate::fmt::receipt_time(&s.created_at);
     let _ = es;
     let lines = repos::sale_lines(c, sale_id)?;
     let mut rates: Vec<i64> = lines.iter().filter(|l| l.itbis != 0).map(|l| l.tax_rate_bp).collect(); rates.sort(); rates.dedup();

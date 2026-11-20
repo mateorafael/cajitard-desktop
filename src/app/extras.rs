@@ -47,7 +47,7 @@ impl App {
                 ex.set_anecf(ss(crate::ecf::processor::EcfProcessor::pending_anecf(&self.conn).join("  ")));
                 ex.set_queue(model(queue_list(&self.conn).iter().map(|r| { let state = r.s("state");
                     QueueV { id: ss(r.s("id")), title: ss(format!("{} · E{} · {}", r.str("encf").unwrap_or_else(|| "—".into()), r.l("ecf_type"), self.t(&format!("q_{state}")))),
-                        sub: ss(format!("{} · {}: {}{}", r.s("created_at").chars().take(16).collect::<String>(), self.t("attempts"), r.l("attempts"), r.str("last_error").map(|e| format!(" · {e}")).unwrap_or_default())),
+                        sub: ss(format!("{} · {}: {}{}", f::local_time(&r.s("created_at")), self.t("attempts"), r.l("attempts"), r.str("last_error").map(|e| format!(" · {e}")).unwrap_or_default())),
                         can_retry: ["FAILED_RETRYABLE", "DEAD", "REJECTED"].contains(&state.as_str()) } }).collect()));
             }
             "received" | "received_detail" => {
@@ -56,8 +56,8 @@ impl App {
                     Some(RelayState::Offline) => (self.t("relay_offline"), 4), Some(RelayState::Unauthorized) => (self.t("relay_unauthorized"), 2), None => (String::new(), 1) };
                 ex.set_relay_text(ss(txt)); ex.set_relay_tone(tone); ex.set_relay_none(self.bg.relay_state.is_none());
                 let list = received::list(&self.conn, 500);
-                let month = chrono::Local::now().format("%Y-%m").to_string();
-                let this: Vec<&Row> = list.iter().filter(|r| r.l("estado") == 0 && chrono::DateTime::parse_from_rfc3339(&r.s("received_at")).is_ok_and(|d| d.with_timezone(&chrono::Local).format("%Y-%m").to_string() == month)).collect();
+                let month = chrono::Utc::now().with_timezone(&f::DR).format("%Y-%m").to_string();
+                let this: Vec<&Row> = list.iter().filter(|r| r.l("estado") == 0 && chrono::DateTime::parse_from_rfc3339(&r.s("received_at")).is_ok_and(|d| d.with_timezone(&f::DR).format("%Y-%m").to_string() == month)).collect();
                 ex.set_rcv_month(ss(i18n::fmt(&self.t("rcv_month"), &[&this.len().to_string()])));
                 ex.set_rcv_total(ss(rd(this.iter().map(|r| r.l("monto_total_minor")).sum())));
                 ex.set_rcv(model(list.iter().map(|r| { let name = r.str("razon_social_emisor");

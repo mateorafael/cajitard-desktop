@@ -4,13 +4,20 @@ use crate::data::cash::{self, Refund, View};
 use crate::data::invoices::InvStatus;
 use crate::data::reports::MonthStats;
 use crate::i18n::fmt;
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
+use chrono_tz::America::Santo_Domingo;
+use chrono_tz::Tz;
+
+/// Dominican Republic time (UTC-4, no DST). Every sale date shown on screen uses this, not raw UTC and not the computer's zone.
+pub const DR: Tz = Santo_Domingo;
 
 pub type Tr<'a> = &'a dyn Fn(&str) -> String;
 
 fn parse<Z: TimeZone>(iso: &str, z: &Z) -> Option<DateTime<Z>> { DateTime::parse_from_rfc3339(iso).ok().map(|d| d.with_timezone(z)) }
-/// "dd/MM/yy HH:mm" in the computer's zone (falls back to the raw text).
-pub fn local_time(iso: &str) -> String { parse(iso, &Local).map(|d| d.format("%d/%m/%y %H:%M").to_string()).unwrap_or_else(|| iso.into()) }
+/// "dd/MM/yy HH:mm" in America/Santo_Domingo (falls back to the raw text).
+pub fn local_time(iso: &str) -> String { parse(iso, &DR).map(|d| d.format("%d/%m/%y %H:%M").to_string()).unwrap_or_else(|| iso.into()) }
+/// Receipt issued line: "dd-MM-yyyy HH:mm" in America/Santo_Domingo (ReceiptScreen.kt / DrTime.receipt).
+pub fn receipt_time(iso: &str) -> String { parse(iso, &DR).map(|d| d.format("%d-%m-%Y %H:%M").to_string()).unwrap_or_else(|| iso.into()) }
 pub fn rd(m: i64) -> String { format!("{}{}", if m < 0 { "-" } else { "" }, money::format_rd(m.abs())) }
 
 const DAYS_ES: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
@@ -29,14 +36,14 @@ pub fn time_in<Z: TimeZone>(iso: &str, lang: &str, z: &Z) -> String {
     let ap = if lang == "en" { if pm { "PM" } else { "AM" } } else if pm { "p. m." } else { "a. m." };
     format!("{h}:{:02} {ap}", d.minute())
 }
-pub fn time(iso: &str, lang: &str) -> String { time_in(iso, lang, &Local) }
+pub fn time(iso: &str, lang: &str) -> String { time_in(iso, lang, &DR) }
 /// "lun 9 de nov" / "Mon Nov 9".
 pub fn day_in<Z: TimeZone>(iso: &str, lang: &str, z: &Z) -> String {
     let Some(d) = parse(iso, z) else { return iso.into() };
     let wd = d.weekday().num_days_from_monday() as usize; let m = d.month0() as usize;
     if lang == "en" { format!("{} {} {}", DAYS_EN[wd], MON_EN[m], d.day()) } else { format!("{} {} de {}", DAYS_ES[wd], d.day(), MON_ES[m]) }
 }
-pub fn day(iso: &str, lang: &str) -> String { day_in(iso, lang, &Local) }
+pub fn day(iso: &str, lang: &str) -> String { day_in(iso, lang, &DR) }
 pub fn month_short(m0: usize, lang: &str) -> String { (if lang == "en" { MON_EN } else { MON_ES })[m0 % 12].to_string() }
 pub fn weekday_short(wd: usize, lang: &str) -> String { (if lang == "en" { DAYS_EN } else { DAYS_ES })[wd % 7].to_string() }
 
@@ -79,7 +86,7 @@ pub fn summary_in<Z: TimeZone>(v: &View, t: Tr, lang: &str, z: &Z) -> Vec<(Strin
     if let Some(c) = &v.closed { o.push((t("cq_counted"), r(c.counted))); o.push((t("cq_result"), result_text(c.difference(), t))); }
     o
 }
-pub fn summary(v: &View, t: Tr, lang: &str) -> Vec<(String, String)> { summary_in(v, t, lang, &Local) }
+pub fn summary(v: &View, t: Tr, lang: &str) -> Vec<(String, String)> { summary_in(v, t, lang, &DR) }
 pub fn share_text(v: &View, t: Tr, business: Option<&str>, date_label: &str, lang: &str) -> String {
     let mut l: Vec<String> = business.map(|b| vec![b.to_string()]).unwrap_or_default();
     l.push(format!("{} · {date_label}", t("cq_title"))); l.push(String::new());
@@ -117,5 +124,11 @@ mod tests {
         assert_eq!("lun 9 de nov", day_in(iso, "es", &Z)); assert_eq!("Mon Nov 9", day_in(iso, "en", &Z));
         assert_eq!(vec!["12a", "1a", "12p", "11p"], [0, 1, 12, 23].iter().map(|h| hour_label(*h)).collect::<Vec<_>>());
         assert_eq!("-RD$5.00", rd(-500));
+        // 16:30 UTC is 12:30 in America/Santo_Domingo (UTC-4, no DST). Never the raw ISO stamp.
+        assert_eq!("20/11/26 12:30", local_time("2026-11-20T16:30:00Z"));
+        assert_eq!("20-11-2026 12:30", receipt_time("2026-11-20T16:30:00Z"));
+        assert_eq!("01/01/26 00:00", local_time("2026-01-01T04:00:00Z"));
+        assert!(!local_time("2026-11-20T16:30:00Z").contains("T16:30"));
+        assert_eq!(local_time("2026-11-20T16:30:00Z"), local_time("2026-11-20T16:30:00Z")); // stable, not computer-local
     }
 }

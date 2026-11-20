@@ -44,18 +44,18 @@ const INV_CACHE: &str = "sub.invoices";
 const MONTHS_ES: [&str; 12] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 pub fn sub_date(lang: &str, ms: i64) -> String {
-    let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
+    let d = crate::fmt::DR.timestamp_millis_opt(ms).single().unwrap_or_else(|| chrono::Utc::now().with_timezone(&crate::fmt::DR));
     use chrono::Datelike;
     if lang == "en" { format!("{} {}, {}", MONTHS_EN[d.month0() as usize], d.day(), d.year()) } else { format!("{} de {} de {}", d.day(), MONTHS_ES[d.month0() as usize], d.year()) }
 }
 pub fn sub_date_short(lang: &str, ms: i64) -> String {
-    let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
+    let d = crate::fmt::DR.timestamp_millis_opt(ms).single().unwrap_or_else(|| chrono::Utc::now().with_timezone(&crate::fmt::DR));
     use chrono::Datelike;
     let m = if lang == "en" { &MONTHS_EN[d.month0() as usize][..3] } else { &MONTHS_ES[d.month0() as usize][..3] };
     format!("{} {} {}", d.day(), m, d.year())
 }
 pub fn sub_date_time(lang: &str, ms: i64) -> String {
-    let d = chrono::Local.timestamp_millis_opt(ms).single().unwrap_or_else(chrono::Local::now);
+    let d = crate::fmt::DR.timestamp_millis_opt(ms).single().unwrap_or_else(|| chrono::Utc::now().with_timezone(&crate::fmt::DR));
     use chrono::{Datelike, Timelike};
     let (h12, ap) = (if d.hour() % 12 == 0 { 12 } else { d.hour() % 12 }, if d.hour() < 12 { "a. m." } else { "p. m." });
     if lang == "en" { format!("{} {}, {}:{:02} {}", &MONTHS_EN[d.month0() as usize][..3], d.day(), h12, d.minute(), if d.hour() < 12 { "AM" } else { "PM" }) }

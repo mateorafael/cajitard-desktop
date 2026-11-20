@@ -535,7 +535,7 @@ impl App {
             c.set_c_at(ss(i18n::fmt(&t("cq_closed_at"), &[&f::time(&cl.closed_at, &lang)])));
         }
         c.set_refunds(model(v.refunds.iter().map(|r| {
-            let other_day = cash::local_date(&r.original_at, &Local) != cash::local_date(&r.at, &Local);
+            let other_day = cash::local_date(&r.original_at, &f::DR) != cash::local_date(&r.at, &f::DR);
             let sale = r.original_encf.as_ref().map(|e| i18n::fmt(&t("cq_sale_encf"), &[e])).unwrap_or_else(|| i18n::fmt(&t("cq_sale_at"), &[&f::time(&r.original_at, &lang)]))
                 + " · " + &money::format_rd(r.original_total) + &if other_day { format!(" · {}", f::day(&r.original_at, &lang)) } else { String::new() };
             RefV { id: ss(&r.original_id), time: ss(f::time(&r.at, &lang)), sale: ss(sale), returned: ss(i18n::fmt(&t("cq_returned"), &[&f::items(r)])),
