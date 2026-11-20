@@ -28,7 +28,12 @@ Los instaladores no están firmados porque no pagamos certificados. Es normal ve
 cargo run                                  # app con ventana (winit + femtovg)
 cargo test --no-default-features --lib     # tests de lógica (sin ventana)
 cargo run --no-default-features --bin screens -- screens catalogo.zip   # capturas sin pantalla (renderer por software)
+cargo run --no-default-features --bin qa_ui -- qa-ui    # QA de pantalla (v12–v14, v19, c01–c04, e01, e02, x01–x03), PNG por prueba
+cargo run --no-default-features --bin parity -- par    # las mismas pantallas que ParityShotsTest del APK, para comparar lado a lado
 ```
+
+QA A/B/C: `docs/QA-ABC.md` (cada prueba del APK corrida en APK, Mac y Windows). Se regenera con `scripts/qa_abc.py` a partir de los
+resultados JUnit del APK y de los artefactos `qa-mac` / `qa-windows` del CI.
 
 Linux necesita `libfontconfig1-dev` para compilar.
 
@@ -36,8 +41,8 @@ Linux necesita `libfontconfig1-dev` para compilar.
 
 `.github/workflows/ci.yml`:
 - **Cada push:** tests en Linux.
-- **Tags `v*` (o manual):** build de Windows (instalador NSIS + zip portable).
-- **Tags `v*` solamente:** build de macOS (universal `.dmg`, firma ad-hoc). macOS gasta 10x minutos en repos privados.
+- **Tags `v*` (o manual):** build de Windows (instalador NSIS + zip portable), con la QA (`cargo test` + `qa_ui`) corrida en Windows (artefacto `qa-windows`).
+- **Tags `v*` solamente:** build de macOS (universal `.dmg`, firma ad-hoc), con la QA corrida en Mac (artefacto `qa-mac`). macOS gasta 10x minutos en repos privados.
 
 Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) junto al APK. El manifiesto es `https://cajitard-relay.cajitard.workers.dev/app/desktop.json`.
 
@@ -74,6 +79,12 @@ Los binarios se publican gratis en el Worker de Cloudflare (`cajitard-relay`) ju
 - Letra de factura a tamaño normal, nombres largos en dos líneas, logo de 128 px en etiquetas (256/384 en ESC/POS)
 - El QR deja el espacio según su tamaño real
 - Cada línea del recibo y de la factura sale sin ITBIS; después van Subtotal sin ITBIS, ITBIS, Propina legal 10% y TOTAL
+
+**0.5.x (igual al APK 0.9.22):**
+- Interruptores ITBIS 18 % / 16 % (canasta básica) / Propina legal 10 %, Dividir pago desde cualquier método, propina aparte en Cuadre y Reportes, Suscripción solo mensual, RNC del paso 2 = el de la DGII, sin datos de ejemplo ni modo demostración
+- Tocar una línea del carrito abre Cantidad / Descuento; los productos por peso preguntan «¿Cuánto? (lb)»
+- Referencia del voucher / transferencia con «¿Qué es esto?» y su dibujo
+- «Ayuda con configuración» abre la misma guía PDF del APK (publicada en el relay; necesita internet)
 
 **Pendiente:**
 - Verificar contra la DGII real (TESTECF/CERTECF) con un certificado de verdad

@@ -1,6 +1,6 @@
 [package]
 name = "cajitard"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2021"
 description = "CajitaRD para Windows y Mac: punto de venta con facturación electrónica DGII"
 license = "LicenseRef-Proprietary"
