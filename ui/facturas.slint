@@ -104,6 +104,14 @@ export component FacturasScreen inherits Rectangle {
     }
 }
 
+// Android CheckoutScreen.Line2 (used by FacturaDetail): 19sp, big = 26sp bold
+component FLine inherits HorizontalLayout {
+    in property <L2> d;
+    spacing: 10px; padding-top: 2px; padding-bottom: 2px;
+    Text { text: d.l; font-size: d.big ? 26px : 19px; font-weight: d.big ? 700 : 400; color: Tone.c(d.tone); horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
+    Text { text: d.r; font-size: d.big ? 26px : 19px; font-weight: d.big ? 700 : 400; color: Tone.c(d.tone); horizontal-alignment: right; vertical-alignment: center; }
+}
+
 export global Fd {
     in property <string> title;
     in property <string> type-label;
@@ -147,9 +155,9 @@ export component FacturaScreen inherits Rectangle {
                         HorizontalLayout { Text { text: Fd.type-label; font-size: 20px; font-weight: 700; color: C.ink; horizontal-stretch: 1; vertical-alignment: center; } Pill { text: Fd.pill; fill: Tone.c(Fd.tone); } }
                         Para { text: Fd.meta; color: C.muted; }
                         Section { text: T.t("inv_lines"); }
-                        for l in Fd.lines: Line2 { d: l; }
+                        for l in Fd.lines: FLine { d: l; }
                         Section { text: T.t("inv_taxes"); }
-                        for l in Fd.taxes: Line2 { d: l; }
+                        for l in Fd.taxes: FLine { d: l; }
                     }
                 }
             }
@@ -162,7 +170,6 @@ export component FacturaScreen inherits Rectangle {
                         Bubble { text: T.t("hold_edit"); icon: Icons.edit; has-icon: true; fill: C.accent; text-color: C.ink; clicked => { Fd.edit(); } }
                         Bubble { text: T.t("hold_delete"); icon: Icons.delete-outline; has-icon: true; fill: C.danger; clicked => { Fd.ask-void = true; } }
                     }
-                    if Fd.can-refund: Outline { text: T.t("refund"); icon: Icons.undo; has-icon: true; fg: C.danger; clicked => { Fd.ask-refund = true; } }
                     if !Fd.has-qr: Para { text: T.t("inv_no_qr"); color: C.muted; }
                     if Fd.has-qr: Card {
                         HorizontalLayout { spacing: 16px;
@@ -178,7 +185,7 @@ export component FacturaScreen inherits Rectangle {
                     if Fd.last-error != "": Para { text: T.t("inv_last_error") + ": " + Fd.last-error; color: C.danger; }
                     Card {
                         Section { text: T.t("inv_history"); }
-                        for l in Fd.history: Line2 { d: l; }
+                        for l in Fd.history: FLine { d: l; }
                     }
                 }
             }
