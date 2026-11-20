@@ -44,7 +44,7 @@ impl App {
             super::dgii::post(move |a| a.upd_downloaded(r, e));
         });
     }
-    fn upd_downloaded(&mut self, r: anyhow::Result<PathBuf>, e: update::Entry) {
+    pub(crate) fn upd_downloaded(&mut self, r: anyhow::Result<PathBuf>, e: update::Entry) {
         match r {
             Err(x) => { self.ops.upd.busy = false; self.ops.upd.status.clear(); self.ops.upd.err = Some(if x.downcast_ref::<VerifyError>().is_some() { "upd_err_verify_desktop" } else { "upd_err_dl_desktop" }); }
             Ok(p) => {

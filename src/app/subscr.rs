@@ -378,7 +378,7 @@ mod tests {
         fn walk(d: &std::path::Path, hits: &mut Vec<String>) {
             for e in std::fs::read_dir(d).unwrap().flatten() {
                 let p = e.path();
-                if p.is_dir() { walk(&p, hits); }
+                if p.is_dir() { if p.file_name().is_some_and(|n| n != "qa") { walk(&p, hits); } } // src/qa = the A/B/C QA tests
                 else if p.extension().is_some_and(|x| x == "rs") {
                     let s = std::fs::read_to_string(&p).unwrap();
                     let n = s.matches("sub_gate()").count();
