@@ -253,6 +253,13 @@ impl App {
     pub fn count_of(&self, item_id: &str) -> i64 {
         self.cart.iter().filter(|l| l.item_id.as_deref() == Some(item_id)).map(|l| if l.unit == "UND" { l.qty_milli / 1000 } else { 1 }).sum()
     }
+    /// LineDialog OK: the typed quantity, then the line discount (empty = no discount), exactly like Vm.setQty + setLineDiscount.
+    pub fn apply_line_edit(&mut self, d: &ops::LineEdit) {
+        if let Some(q) = money::parse_qty_milli(&d.qty) { self.set_qty(&d.key, q); }
+        let v = money::parse_minor(&d.disc).filter(|v| *v > 0);
+        let disc = v.map(|v| if d.pct { Discount::Percent(v.min(10_000) as i32) } else { Discount::Amount(v) });
+        if let Some(l) = self.cart.iter_mut().find(|l| l.key == d.key) { l.discount = disc; }
+    }
     pub fn clear_cart(&mut self) {
         self.cart.clear(); self.global = None; self.tip_waived = false; self.checkout_key = ids::uuid_v7();
         if self.ops.replacing.is_none() { self.itbis_on = self.itbis_saved; self.itbis16_on = self.itbis16_saved; }
@@ -472,6 +479,25 @@ impl App {
         oa.set_amt(ss(&self.oa_amt));
         oa.set_amt_text(ss(format!("RD$ {}", if self.oa_amt.is_empty() { "0" } else { &self.oa_amt })));
         oa.set_can_add(amt > 0);
+        let ld = ui.global::<Ld>();
+        ld.set_open(self.ops.ld.is_some());
+        if let Some(d) = &self.ops.ld {
+            ld.set_title(ss(self.cart.iter().find(|l| l.key == d.key).map(|l| l.description.clone()).unwrap_or_default()));
+            ld.set_qty_text(ss(format!("{}: {}", self.t("qty"), d.qty)));
+            ld.set_disc_text(ss(format!("{}: {}{}", self.t("discount"), if d.disc.is_empty() { "0" } else { &d.disc }, if d.pct { "%" } else { "" })));
+            ld.set_field(d.field); ld.set_pct(d.pct);
+        }
+        let iq = ui.global::<Iq>();
+        iq.set_open(self.ops.iq.is_some());
+        if let Some((id, q)) = self.ops.iq.clone() { if let Some(i) = self.items.iter().find(|i| i.id == id).cloned() {
+            let unit = i.unit.to_lowercase(); let m = money::parse_qty_milli(&q).unwrap_or(0);
+            let name = self.name_of(&i);
+            iq.set_title(ss(&name)); iq.set_pic(self.pic_art(&i.name, &i.image, &i.art, Shape::Tile));
+            iq.set_section(ss(format!("{} ({unit})", self.t("how_much"))));
+            iq.set_qty_text(ss(format!("{} {unit}", if q.is_empty() { "0" } else { &q })));
+            iq.set_price_text(ss(money::format_rd(m * i.price_minor / 1000)));
+            iq.set_can_add(m > 0);
+        } }
         self.sync_sub(ui);
         self.sync_upd(ui);
         self.sync_more(ui);
@@ -513,7 +539,9 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pos, on_back_to_all, |a| { a.sel = None; });
     let w3 = w.clone();
     on!(Pos, on_tap_tile, |a, kind: i32, id: SharedString| {
-        match kind { 0 => a.sel = Some(id.to_string()), 1 => a.add_item(&id, 1000), 2 => { let f = a.sel.clone(); a.new_item(f); } 3 => { a.oa_amt.clear(); w3.unwrap().global::<Oa>().set_open(true); } _ => {} }
+        match kind { 0 => a.sel = Some(id.to_string()),
+            // Android: a product sold by weight asks "¿Cuánto?" first (ItemDialog); anything else goes straight into the cart
+            1 => if a.items.iter().any(|i| i.id == id.as_str() && i.is_bulk()) { a.ops.iq = Some((id.to_string(), String::new())); } else { a.add_item(&id, 1000) }, 2 => { let f = a.sel.clone(); a.new_item(f); } 3 => { a.oa_amt.clear(); w3.unwrap().global::<Oa>().set_open(true); } _ => {} }
     });
     on!(Pos, on_inc, |a, k: SharedString| { if let Some(q) = a.cart.iter().find(|l| l.key == k.as_str()).map(|l| l.qty_milli) { a.set_qty(&k, q + 1000); } });
     on!(Pos, on_dec, |a, k: SharedString| { if let Some(q) = a.cart.iter().find(|l| l.key == k.as_str()).map(|l| l.qty_milli) { a.set_qty(&k, q - 1000); } });
@@ -566,6 +594,20 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Ab, on_back, |a| { a.back(); });
     // open amount
     on!(Oa, on_key, |a, k: SharedString| { a.oa_amt = key_input(&a.oa_amt, &k, 2); });
+    // cart line dialog (Android LineDialog)
+    on!(Pos, on_edit_line, |a, k: SharedString| {
+        if let Some(l) = a.cart.iter().find(|l| l.key == k.as_str()) {
+            a.ops.ld = Some(ops::LineEdit { key: k.to_string(), qty: money::format_qty(l.qty_milli).replace(',', ""), disc: String::new(), pct: true, field: 0 });
+        }
+    });
+    on!(Ld, on_key, |a, k: SharedString| { if let Some(d) = a.ops.ld.as_mut() { if d.field == 0 { d.qty = key_input(&d.qty, &k, 3) } else { d.disc = key_input(&d.disc, &k, 2) } } });
+    on!(Ld, on_pick, |a, f: i32| { if let Some(d) = a.ops.ld.as_mut() { d.field = f; } });
+    on!(Ld, on_set_pct, |a, p: bool| { if let Some(d) = a.ops.ld.as_mut() { d.pct = p; } });
+    on!(Ld, on_ok, |a| { if let Some(d) = a.ops.ld.take() { a.apply_line_edit(&d); } });
+    on!(Ld, on_remove, |a| { if let Some(d) = a.ops.ld.take() { a.set_qty(&d.key, 0); } });
+    // weight dialog (Android ItemDialog for BULK)
+    on!(Iq, on_key, |a, k: SharedString| { if let Some(q) = a.ops.iq.as_mut() { q.1 = key_input(&q.1, &k, 3); } });
+    on!(Iq, on_add, |a| { if let Some((id, q)) = a.ops.iq.take() { if let Some(m) = money::parse_qty_milli(&q).filter(|m| *m > 0) { a.add_item(&id, m); } } });
     { let w2 = w.clone(); on!(Oa, on_add, |a| {
         let ui = w2.unwrap(); let oa = ui.global::<Oa>();
         if let Some(v) = money::parse_minor(&a.oa_amt).filter(|v| *v > 0) {

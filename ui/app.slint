@@ -7,7 +7,7 @@ import "fonts/Roboto-900.ttf";
 import "fonts/RobotoMono-400.ttf";
 import "fonts/RobotoMono-700.ttf";
 import { C, T, Icons, Art } from "theme.slint";
-import { Pic, Ico, Bubble, Outline, Field } from "widgets.slint";
+import { Pic, Picture, Ico, Bubble, Outline, Field } from "widgets.slint";
 import { Pos, PosScreen, Tab, Tile, CartRow } from "pos.slint";
 import { Co, CheckoutScreen, PayLine } from "checkout.slint";
 import { Rcpt, ReceiptScreen, Mn, MenuScreen, MenuEntry, Ab, AboutScreen } from "screens.slint";
@@ -52,6 +52,104 @@ component Keypad inherits VerticalLayout {
     for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [".", "0", "<"]]: HorizontalLayout {
         spacing: 8px;
         for k in row: Key { label: k; has-icon: k == "<"; icon: Icons.backspace; clicked => { root.key(k); } }
+    }
+}
+
+// Android PosScreen.LineDialog: Cantidad / Descuento chips, % / RD$, keypad, OK + Quitar.
+export global Ld {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> qty-text;
+    in property <string> disc-text;
+    in property <int> field;
+    in property <bool> pct: true;
+    callback key(string);
+    callback pick(int);
+    callback set-pct(bool);
+    callback ok();
+    callback remove();
+}
+component LineDialog inherits Rectangle {
+    background: #00000066;
+    TouchArea { clicked => { Ld.open = false; } }
+    Rectangle {
+        width: 520px; height: col.preferred-height; background: C.paper; border-radius: 28px;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+        TouchArea { }
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape { Ld.open = false; return accept; }
+                if e.text == Key.Return { Ld.ok(); return accept; }
+                if e.text == Key.Backspace { Ld.key("<"); return accept; }
+                if (e.text >= "0" && e.text <= "9" && e.text.character-count == 1) || e.text == "." { Ld.key(e.text); return accept; }
+                reject
+            }
+        }
+        col := VerticalLayout {
+            padding: 24px; spacing: 8px;
+            Text { text: Ld.title; font-size: 22px; color: C.ink; wrap: word-wrap; }
+            Rectangle { height: 8px; }
+            HorizontalLayout { spacing: 6px;
+                Bubble { horizontal-stretch: 1; preferred-width: 1px; min-h: 64px; text: Ld.qty-text; fill: Ld.field == 0 ? C.primary : C.chip; text-color: Ld.field == 0 ? white : C.ink; clicked => { Ld.pick(0); fs.focus(); } }
+                Bubble { horizontal-stretch: 1; preferred-width: 1px; min-h: 64px; text: Ld.disc-text; fill: Ld.field == 1 ? C.primary : C.chip; text-color: Ld.field == 1 ? white : C.ink; clicked => { Ld.pick(1); fs.focus(); } } }
+            if Ld.field == 1: HorizontalLayout { spacing: 6px;
+                Bubble { horizontal-stretch: 1; preferred-width: 1px; min-h: 64px; text: "%"; fill: Ld.pct ? C.ink : C.chip; text-color: Ld.pct ? white : C.ink; clicked => { Ld.set-pct(true); fs.focus(); } }
+                Bubble { horizontal-stretch: 1; preferred-width: 1px; min-h: 64px; text: "RD$"; fill: !Ld.pct ? C.ink : C.chip; text-color: !Ld.pct ? white : C.ink; clicked => { Ld.set-pct(false); fs.focus(); } } }
+            Rectangle { height: 8px; }
+            Keypad { key(k) => { Ld.key(k); fs.focus(); } }
+            Rectangle { height: 8px; }
+            HorizontalLayout { spacing: 10px; alignment: end;
+                Outline { text: T.t("remove"); clicked => { Ld.remove(); } }
+                Bubble { min-h: C.tap; text: T.t("ok"); clicked => { Ld.ok(); } } }
+        }
+        init => { fs.focus(); }
+    }
+}
+
+// Android PosScreen.ItemDialog for a product sold by weight: picture, name, "¿Cuánto? (lb)", amount + live price, keypad, Agregar.
+export global Iq {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <Pic> pic;
+    in property <string> section;
+    in property <string> qty-text;
+    in property <string> price-text;
+    in property <bool> can-add;
+    callback key(string);
+    callback add();
+}
+component QtyDialog inherits Rectangle {
+    background: #00000066;
+    TouchArea { clicked => { Iq.open = false; } }
+    Rectangle {
+        width: 520px; height: col.preferred-height; background: C.paper; border-radius: 28px;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+        TouchArea { }
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape { Iq.open = false; return accept; }
+                if e.text == Key.Return { if Iq.can-add { Iq.add(); } return accept; }
+                if e.text == Key.Backspace { Iq.key("<"); return accept; }
+                if (e.text >= "0" && e.text <= "9" && e.text.character-count == 1) || e.text == "." { Iq.key(e.text); return accept; }
+                reject
+            }
+        }
+        col := VerticalLayout {
+            padding: 24px; spacing: 10px;
+            HorizontalLayout { alignment: center; Rectangle { width: 96px; height: 96px; border-radius: 24px; clip: true; Picture { pic: Iq.pic; radius: 24px; letter-size: 40px; } } }
+            Text { text: Iq.title; font-size: 26px; font-weight: 700; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: Iq.section; font-size: 21px; font-weight: 700; color: C.ink; }
+            Rectangle { height: 76px; border-radius: 20px; background: C.bg;
+                HorizontalLayout { padding: 16px;
+                    Text { text: Iq.qty-text; font-size: 40px; font-weight: 800; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Iq.price-text; font-size: 22px; font-weight: 800; color: C.primary; vertical-alignment: center; } } }
+            Rectangle { height: 2px; }
+            Keypad { key(k) => { Iq.key(k); fs.focus(); } }
+            HorizontalLayout { spacing: 10px; alignment: end;
+                Outline { text: T.t("cancel"); clicked => { Iq.open = false; } }
+                Bubble { min-h: C.tap; text: T.t("add"); fill: C.ok; icon: Icons.add-shopping-cart; has-icon: true; enabled: Iq.can-add; clicked => { Iq.add(); } } }
+        }
+        init => { fs.focus(); }
     }
 }
 
@@ -127,6 +225,8 @@ export component AppWindow inherits Window {
     if Sb.launch && screen == "pos": SubLaunchDialog { width: root.width; height: root.height; }
     if Up.show: UpdateDialog { width: root.width; height: root.height; }
     if Oa.open: OpenAmountDialog { width: root.width; height: root.height; }
+    if Ld.open: LineDialog { width: root.width; height: root.height; }
+    if Iq.open: QtyDialog { width: root.width; height: root.height; }
     if toast != "": Rectangle {
         y: parent.height - self.height - 28px; x: (parent.width - self.width) / 2;
         width: min(tt.preferred-width + 48px, parent.width - 64px); height: max(56px, tt.preferred-height + 24px);

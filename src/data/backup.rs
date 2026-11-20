@@ -53,7 +53,7 @@ mod tests {
     use super::*;
     use crate::data::{db, repos};
 
-    fn tmpdir() -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("cajitard-bk-{}", crate::ids::uuid_v7())); std::fs::create_dir_all(&d).unwrap(); d }
+    fn tmpdir() -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("cajitard-bk-{}", crate::core::ids::uuid_v7())); std::fs::create_dir_all(&d).unwrap(); d }
 
     #[test] fn export_then_restore_brings_everything_back() {
         let d = tmpdir();

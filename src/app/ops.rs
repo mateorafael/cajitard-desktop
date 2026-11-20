@@ -68,7 +68,13 @@ pub struct Ops {
     pub tx_tc: i32, pub pr_msg: String, pub printers: Vec<String>,
     pub sub: super::subscr::SubState,
     pub upd: super::updui::UpdState,
+    /// Android PosScreen.LineDialog (tap a cart row): quantity + line discount (% or RD$) on a keypad.
+    pub ld: Option<LineEdit>,
+    /// Android PosScreen.ItemDialog for a product sold by weight: "¿Cuánto? (lb)" on a keypad.
+    pub iq: Option<(String, String)>,
 }
+#[derive(Clone, Default, Debug)]
+pub struct LineEdit { pub key: String, pub qty: String, pub disc: String, pub pct: bool, pub field: i32 }
 
 fn tone_of(s: InvStatus) -> i32 { match s { InvStatus::Accepted => 3, InvStatus::Pending => 4, InvStatus::Rejected => 2, _ => 1 } }
 fn chip(label: impl AsRef<str>, on: bool) -> Chip { Chip { label: ss(label), on } }

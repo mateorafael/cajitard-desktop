@@ -51,6 +51,7 @@ export global Pos {
     in property <string> replacing;
     in-out property <bool> chooser;
     callback cancel-edit();
+    callback edit-line(string);
     callback new-item();
     callback new-folder();
     callback edit-folder();
@@ -298,9 +299,12 @@ component CartRowView inherits Rectangle {
     height: 84px; background: C.paper;
     HorizontalLayout {
         padding-left: 16px; padding-right: 4px; padding-top: 10px; padding-bottom: 10px; spacing: 12px;
-        Picture { width: 64px; height: 64px; radius: 16px; pic: line.pic; letter-size: 26px; }
+        // Android: tapping the picture or the name opens LineDialog (quantity + discount)
+        Picture { width: 64px; height: 64px; radius: 16px; pic: line.pic; letter-size: 26px;
+            TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; } }
         VerticalLayout {
             alignment: center; horizontal-stretch: 1;
+            TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; }
             Text { text: line.desc; font-size: 18px; font-weight: 600; color: C.ink; overflow: elide; }
             Text { text: line.amount; font-size: 18px; font-weight: 800; color: C.ink; }
             if line.disc != "": Text { text: line.disc; font-size: 15px; color: C.ok; }
