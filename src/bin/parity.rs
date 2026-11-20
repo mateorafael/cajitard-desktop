@@ -67,6 +67,8 @@ fn main() -> anyhow::Result<()> {
     pos.invoke_toggle_itbis16(); shot("p02b-carrito-16"); pos.invoke_toggle_itbis();
     pos.invoke_tap_tile(3, "".into()); shot("p03-otro-monto"); ui.global::<Oa>().set_open(false);
     pos.invoke_pay(); shot("p04-cobrar");
+    { let co = ui.global::<Co>(); co.invoke_method_picked("CARD".into()); co.set_more(true); co.set_split_amt("20".into()); co.invoke_split(); shot("p04b-tarjeta-parte");
+      co.invoke_remove_payment(0); co.invoke_method_picked("CASH".into()); co.set_more(false); }
     ui.global::<Co>().invoke_quick(3); ui.global::<Co>().invoke_finish(); shot("p05-recibo");
     let sale = state.borrow().last_sale.clone().unwrap_or_default();
     ui.global::<Rcpt>().invoke_new_sale();

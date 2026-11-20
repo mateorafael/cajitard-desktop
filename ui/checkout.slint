@@ -64,8 +64,9 @@ export component CheckoutScreen inherits Rectangle {
         HorizontalLayout {
             padding: 16px; spacing: 16px; vertical-stretch: 1;
             // Left: total + how they pay
+            // Android Row(weight 1f, weight 1f): two equal halves whatever the content (a long "Pagos" list must not squeeze the right side)
             Flickable {
-                horizontal-stretch: 1;
+                width: (root.width - 48px) / 2;
                 content-height: left.preferred-height;
                 left := VerticalLayout {
                     width: parent.width; spacing: 16px; alignment: start;
@@ -117,9 +118,9 @@ export component CheckoutScreen inherits Rectangle {
             }
             // Right: amount given / change / finish
             VerticalLayout {
-                horizontal-stretch: 1; spacing: 12px;
+                width: (root.width - 48px) / 2; spacing: 12px;
                 Flickable {
-                    vertical-stretch: 1;
+                    vertical-stretch: 1; max-width: 100000px;   // a Flickable takes its content's max-width: without this the card/transfer side shrinks
                     content-height: right.preferred-height;
                     right := VerticalLayout {
                         width: parent.width; spacing: 12px; alignment: start;

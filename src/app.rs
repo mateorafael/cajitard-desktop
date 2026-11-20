@@ -84,14 +84,14 @@ pub fn split_part(method: &str, typed: Option<i64>, cash_given: Option<i64>, rem
     let amt = typed.unwrap_or_else(|| if method == "CASH" { cash_given.unwrap_or(0).min(remaining) } else { 0 });
     (amt >= 1 && amt < remaining).then_some(amt)
 }
-/// Android `keyInput`: digits with at most `decimals` decimals.
+/// Android `keyInput`: digits with at most `decimals` decimals, 12 characters at most.
 pub fn key_input(cur: &str, k: &str, decimals: usize) -> String {
     match k {
         "<" => { let mut s = cur.to_string(); s.pop(); s }
         "." => if decimals == 0 || cur.contains('.') { cur.into() } else if cur.is_empty() { "0.".into() } else { format!("{cur}.") },
         d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
             if let Some(p) = cur.find('.') { if cur.len() - p - 1 >= decimals { return cur.into(); } }
-            if cur == "0" { d.into() } else if cur.len() >= 9 { cur.into() } else { format!("{cur}{d}") }
+            if cur == "0" { d.into() } else if cur.len() >= 12 { cur.into() } else { format!("{cur}{d}") }
         }
         _ => cur.into(),
     }

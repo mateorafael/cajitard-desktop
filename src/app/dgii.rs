@@ -28,7 +28,10 @@ pub struct Wiz {
 #[derive(Default)]
 pub struct Bg { pub db_path: Option<PathBuf>, wake: Option<mpsc::Sender<()>>, relay_stop: Option<Arc<AtomicBool>>, pub relay_state: Option<RelayState> }
 
-pub fn certs() -> CertStore { CertStore::new(platform_store()) }
+/// The keychain store; tests and the headless QA runner (CAJITARD_MEMORY_CERTS=1) never touch the real keychain.
+pub fn certs() -> CertStore {
+    if cfg!(test) || std::env::var_os("CAJITARD_MEMORY_CERTS").is_some() { CertStore::memory() } else { CertStore::new(platform_store()) }
+}
 
 // ---------- run a closure on the UI thread with the App (from any thread) ----------
 type Job = Box<dyn FnOnce(&mut App) + Send>;
