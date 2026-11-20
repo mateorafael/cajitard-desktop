@@ -32,6 +32,8 @@ export global Co {
     callback typed(string);
     callback apply-discount();
     callback rnc-edited(string);
+    callback ref-edited(string);
+    in-out property <bool> ref-help;
     callback split();
     callback remove-payment(int);
     callback finish();
@@ -55,6 +57,37 @@ component MethodTile inherits Rectangle {
         Text { text: label; font-size: 20px; font-weight: 700; color: on ? white : C.ink; horizontal-alignment: center; }
     }
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+// Android VoucherPicture: drawn card-machine slip with REF / APROBACIÓN highlighted
+component VoucherPicture inherits Rectangle {
+    background: #FFFEF7; border-radius: 6px; border-width: 1px; border-color: #CCC8B8; drop-shadow-blur: 4px; drop-shadow-color: #00000022;
+    min-height: vp.preferred-height;
+    vp := VerticalLayout { padding: 14px; spacing: 2px; alignment: start;
+        Text { text: "COLMADO EJEMPLO"; font-family: "monospace"; font-weight: 700; font-size: 15px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "VENTA  ·  VISA ****4321"; font-family: "monospace"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "MONTO RD$ 1,180.00"; font-family: "monospace"; font-size: 14px; horizontal-alignment: center; color: C.ink; }
+        Rectangle { height: 6px; }
+        HorizontalLayout { alignment: center; Rectangle { background: #FFE066; border-radius: 4px; width: r1.preferred-width + 16px; height: r1.preferred-height + 4px;
+            r1 := Text { text: "REF: 001234"; font-family: "monospace"; font-weight: 700; font-size: 16px; color: C.ink; } } }
+        HorizontalLayout { alignment: center; padding-top: 4px; Rectangle { background: #FFE066; border-radius: 4px; width: r2.preferred-width + 16px; height: r2.preferred-height + 4px;
+            r2 := Text { text: "APROBACIÓN: 845210"; font-family: "monospace"; font-weight: 700; font-size: 16px; color: C.ink; } } }
+        Text { text: "- - - - - - - - - - - -"; font-family: "monospace"; font-size: 13px; color: gray; horizontal-alignment: center; }
+    }
+}
+
+// Android BankPicture: bank app confirmation with the number highlighted
+component BankPicture inherits Rectangle {
+    background: C.paper; border-radius: 18px; border-width: 2px; border-color: #D5D9D1;
+    min-height: bp.preferred-height;
+    bp := VerticalLayout { padding: 14px; spacing: 2px; alignment: start;
+        HorizontalLayout { alignment: center; Ico { source: Icons.phone-iphone; tint: C.primary; width: 36px; height: 36px; } }
+        HorizontalLayout { alignment: center; Ico { source: Icons.check-circle; tint: C.ok; width: 40px; height: 40px; } }
+        Text { text: "Transferencia exitosa"; font-weight: 700; font-size: 16px; horizontal-alignment: center; color: C.ink; }
+        Text { text: "RD$ 1,180.00"; font-size: 15px; horizontal-alignment: center; color: C.ink; }
+        HorizontalLayout { alignment: center; padding-top: 4px; Rectangle { background: #FFE066; border-radius: 4px; width: r3.preferred-width + 16px; height: r3.preferred-height + 4px;
+            r3 := Text { text: "No. de confirmación: 98765432"; font-weight: 700; font-size: 16px; color: C.ink; } } }
+    }
 }
 
 export component CheckoutScreen inherits Rectangle {
@@ -145,7 +178,15 @@ export component CheckoutScreen inherits Rectangle {
                             pad: 20px;
                             Ico { source: Co.method == "CARD" ? Icons.credit-card : Co.method == "TRANSFER" ? Icons.phone-iphone : Icons.menu-book; tint: C.primary; width: 48px; height: 48px; }
                             Para { text: T.t("pay_hint_" + Co.method); font-size: 19px; }
-                            if Co.method == "CARD" || Co.method == "TRANSFER": Field { label: T.t(Co.method == "CARD" ? "ref_card_label" : "ref_transfer_label"); text <=> Co.pay-ref; }
+                            // Android PayRefField: bold label + «¿Qué es esto?», field "Referencia (opcional)" with the hint under it
+                            if Co.method == "CARD" || Co.method == "TRANSFER": HorizontalLayout { spacing: 8px;
+                                Text { text: T.t(Co.method == "CARD" ? "ref_card_label" : "ref_transfer_label"); font-size: 19px; font-weight: 700; color: C.ink; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                Rectangle { height: 48px; width: rh.preferred-width + 16px; border-radius: 20px; background: rta.has-hover ? C.primary-soft : transparent;
+                                    rh := HorizontalLayout { spacing: 6px; padding-left: 8px; padding-right: 8px;
+                                        Ico { source: Icons.help-outline; tint: C.primary; width: 24px; height: 24px; y: (parent.height - self.height) / 2; }
+                                        Text { text: T.t("what_is_this"); font-size: 17px; color: C.primary; vertical-alignment: center; } }
+                                    rta := TouchArea { clicked => { Co.ref-help = true; } mouse-cursor: pointer; } } }
+                            if Co.method == "CARD" || Co.method == "TRANSFER": Field { label: T.t("ref_optional"); help: T.t(Co.method == "CARD" ? "ref_card_hint" : "ref_transfer_hint"); text <=> Co.pay-ref; edited(v) => { Co.ref-edited(v); } }
                         }
                         if Co.setup-pending: Para { text: T.t("sale_queued_note"); color: C.muted; }
                     }
@@ -153,5 +194,18 @@ export component CheckoutScreen inherits Rectangle {
                 PayButton { label: Co.finish-text; enabled: Co.finish-enabled; clicked => { Co.finish(); } }
             }
         }
+    }
+    if Co.ref-help: Rectangle {
+        background: #00000066; width: parent.width; height: parent.height;
+        TouchArea { clicked => { Co.ref-help = false; } }
+        Rectangle { width: min(560px, root.width - 48px); height: min(rc.preferred-height, root.height - 64px); background: C.paper; border-radius: 28px;
+            drop-shadow-blur: 24px; drop-shadow-color: #00000055;
+            TouchArea { }
+            rc := VerticalLayout { padding: 24px; spacing: 10px;
+                Text { text: T.t(Co.method == "CARD" ? "ref_card_title" : "ref_transfer_title"); font-size: 24px; font-weight: 800; color: C.ink; wrap: word-wrap; }
+                if Co.method == "CARD": VoucherPicture { }
+                if Co.method != "CARD": BankPicture { }
+                Para { text: T.t(Co.method == "CARD" ? "ref_card_body" : "ref_transfer_body"); font-size: 18px; }
+                HorizontalLayout { alignment: end; Bubble { text: T.t("understood"); min-h: 64px; clicked => { Co.ref-help = false; } } } } }
     }
 }

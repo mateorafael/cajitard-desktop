@@ -561,6 +561,12 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Co, on_method_picked, |a, m: SharedString| { a.co.method = m.to_string(); a.co.typing.clear(); a.co.given = None; a.co.quick_sel = -1; });
     on!(Co, on_quick, |a, i: i32| { a.quick(i); });
     on!(Co, on_typed, |a, v: SharedString| { a.co.typing = v.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(10).collect(); });
+    { let w2 = w.clone(); on!(Co, on_ref_edited, |a, v: SharedString| {
+        // Android PayRefField: letters, digits and '-' only, at most 40
+        let f: String = v.chars().filter(|c| c.is_alphanumeric() || *c == '-').take(40).collect();
+        if f != v.as_str() { w2.unwrap().global::<Co>().set_pay_ref(ss(&f)); }
+        a.co.pay_ref = f;
+    }); }
     on!(Co, on_rnc_edited, |a, v: SharedString| { a.co.rnc = v.chars().filter(|c| c.is_ascii_digit()).take(11).collect(); });
     { let w2 = w.clone(); on!(Co, on_apply_discount, |a| { let ui = w2.unwrap(); let co = ui.global::<Co>(); a.apply_discount(&co.get_disc(), co.get_disc_pct()); }); }
     { let w2 = w.clone(); on!(Co, on_split, |a| {
