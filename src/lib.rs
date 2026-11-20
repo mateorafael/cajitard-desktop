@@ -13,3 +13,4 @@ pub mod ui {
     slint::include_modules!();
 }
 pub mod app;
+mod qa;

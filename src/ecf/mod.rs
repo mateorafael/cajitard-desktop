@@ -6,4 +6,4 @@ pub mod sign;
 pub mod transport;
 pub mod xml;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
