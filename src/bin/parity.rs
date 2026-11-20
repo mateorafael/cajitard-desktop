@@ -59,9 +59,9 @@ fn main() -> anyhow::Result<()> {
     { let mut a = state.borrow_mut(); cajitard::data::repos::load_demo(&mut a.conn)?; a.reload()?; a.set_tip(true)?; }
     shot("p01-venta-carpetas");
     let pos = ui.global::<Pos>();
-    let (bebidas, cafe, refresco) = { let a = state.borrow(); (a.cats.iter().find(|c| c.name == "Bebidas").unwrap().id.clone(),
+    let (bebidas, cafe, refresco): (String, String, String) = { let a = state.borrow(); (a.cats.iter().find(|c| c.name == "Bebidas").unwrap().id.clone(),
         a.items.iter().find(|i| i.name == "Café").unwrap().id.clone(), a.items.iter().find(|i| i.name == "Refresco").unwrap().id.clone()) };
-    pos.invoke_select_tab(bebidas.into());
+    pos.invoke_select_tab(bebidas.clone().into());
     for id in [&cafe, &cafe, &refresco] { pos.invoke_tap_tile(1, id.clone().into()); }
     shot("p02-carpeta-y-carrito");
     pos.invoke_toggle_itbis16(); shot("p02b-carrito-16"); pos.invoke_toggle_itbis();
@@ -84,6 +84,14 @@ fn main() -> anyhow::Result<()> {
     home(); { let _ = state.borrow_mut().edit_sale(&sale); } shot("p27-editar-venta"); pos.invoke_cancel_edit();
     home(); { let mut a = state.borrow_mut(); a.sel = None; } pos.invoke_toggle_lang(); shot("p28-english");
     pos.invoke_menu(); shot("p29-menu-en");
+    // cart line dialog + weight dialog (Android LineDialog / ItemDialog)
+    home(); pos.invoke_toggle_lang(); { let mut a = state.borrow_mut(); a.sel = None; a.clear_cart(); }
+    pos.invoke_tap_tile(1, cafe.clone().into()); let k = state.borrow().cart[0].key.clone(); pos.invoke_edit_line(k.into());
+    ui.global::<Ld>().invoke_pick(1); shot("p30-linea"); ui.global::<Ld>().invoke_ok();
+    { let mut a = state.borrow_mut(); let mut q = a.items.iter().find(|i| i.id == cafe).unwrap().clone();
+      q.id = "qa-bulk".into(); q.name = "Queso".into(); q.kind = "BULK".into(); q.unit = "LB".into(); q.price_minor = 25000;
+      cajitard::data::repos::upsert_item(&a.conn, &q)?; a.reload()?; a.sel = Some(bebidas.clone()); }
+    pos.invoke_tap_tile(1, "qa-bulk".into()); shot("p31-peso");
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
