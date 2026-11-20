@@ -21,6 +21,7 @@ serde_json = "1"
 sha2 = "0.10"
 rand = "0.9"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 directories = "6"
 anyhow = "1"
 png = "0.17"
@@ -54,7 +55,6 @@ keyring = { version = "3", features = ["windows-native"] }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Printing", "Win32_Graphics_Gdi", "Win32_Security"] }
 
 [dev-dependencies]
-chrono-tz = "0.10"
 tempfile = "3"
 
 [profile.release]
