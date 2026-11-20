@@ -153,6 +153,25 @@ fn c04(e: &mut Env) -> Result<(), String> {
     ensure!(t("payments") == "Pagos" && t("split_pay") == "Pagar una parte con este método" && t("split_amount") == "Monto de esta parte", "labels");
     e.shot("c04-dividir-tarjeta"); Ok(())
 }
+/// Android PayRefField: "Número del voucher" + «¿Qué es esto?», field "Referencia (opcional)" with its hint, only letters/digits/'-' (40 max),
+/// the explainer dialog, and the reference is stored with the payment part.
+fn x03(e: &mut Env) -> Result<(), String> {
+    e.reset(true); e.add("Café"); e.ui.global::<Pos>().invoke_pay();
+    let co = e.ui.global::<Co>(); co.invoke_method_picked("CARD".into()); e.sync();
+    co.set_pay_ref("AB 12#-3".into()); co.invoke_ref_edited("AB 12#-3".into());
+    ensure!(co.get_pay_ref() == "AB12-3", "filtered ref {}", co.get_pay_ref());
+    co.invoke_ref_edited("1".repeat(50).into()); ensure!(co.get_pay_ref().len() == 40, "40 max, got {}", co.get_pay_ref().len());
+    co.set_pay_ref("AB12-3".into()); co.invoke_ref_edited("AB12-3".into());
+    let src = ui_src("checkout.slint");
+    for k in ["ref_card_label", "ref_optional", "ref_card_hint", "what_is_this", "ref_card_title", "ref_card_body"] { ensure!(src.contains(k), "checkout.slint lacks {k}"); }
+    ensure!(t("ref_card_label") == "Número del voucher" && t("ref_optional") == "Referencia (opcional)" && t("what_is_this") == "¿Qué es esto?", "labels");
+    co.set_ref_help(true); e.shot("x03-voucher-ayuda"); co.set_ref_help(false);
+    co.set_split_amt("20".into()); co.invoke_split(); e.sync();
+    let r = e.st.borrow().co.payments.first().and_then(|p| p.reference.clone());
+    ensure!(r.as_deref() == Some("AB12-3"), "reference stored {:?}", r);
+    ensure!(co.get_pay_ref() == "", "field cleared after the part");
+    Ok(())
+}
 fn e01(e: &mut Env) -> Result<(), String> {
     e.reset(false); let pos = e.ui.global::<Pos>();
     ensure!(pos.get_catalog_empty(), "empty catalog expected");
@@ -212,7 +231,7 @@ fn main() {
     ui.show().unwrap();
     let mut e = Env { ui, st, window, out: out.clone(), n: 0 };
     let checks: &[(&str, fn(&mut Env) -> Result<(), String>)] = &[("v12", v12), ("v13", v13), ("v14", v14), ("v19", v19), ("c01", c01), ("c02", c02), ("c03", c03),
-        ("c04", c04), ("e01", e01), ("e02", e02), ("x01", x01), ("x02", x02)];
+        ("c04", c04), ("e01", e01), ("e02", e02), ("x01", x01), ("x02", x02), ("x03", x03)];
     let mut fails = 0; let mut report = String::new();
     for (id, f) in checks {
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut e))).unwrap_or_else(|_| Err("panicked".into()));

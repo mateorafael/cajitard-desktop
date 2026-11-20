@@ -377,3 +377,31 @@ fn cash(c: &Connection) -> i64 { scalar(c, "SELECT COALESCE(SUM(amount_minor),0)
     assert!(relay::allowed_url("https://relay.example.com")); assert!(relay::allowed_url("http://10.0.2.2:8787"));
     assert!(!relay::allowed_url("http://relay.example.com")); assert_eq!("wss://a.b", relay::ws_url("https://a.b"));
 }
+
+/// "16% ITBIS (canasta básica)" switch: every line at 16% (indicador 2). E32 + RFCE + E31 + E34 pass the official XSDs
+/// (Android XsdValidationTest.itbis16_e32_rfce_e31_e34_are_xsd_valid).
+fn sell16(e: &mut Env, key: &str, rnc: Option<&str>, name: Option<&str>) -> String {
+    let ls = cart::with_toggles(&[CartLine::new("a", "Leche", 2000, 7500, TaxClass::ItbisStandard, 1800),
+        CartLine::new("b", "Yogur", 1000, 6000, TaxClass::ItbisExempt, 0).with_discount(Some(Discount::Amount(500)))], false, 1800, true, 1600);
+    e.checkout(key, &ls, None, 0, rnc, name)
+}
+fn assert16(x: &str) {
+    assert!(x.contains("<IndicadorFacturacion>2</IndicadorFacturacion>"), "{x}");
+    assert!(!x.contains("<IndicadorFacturacion>1</IndicadorFacturacion>") && !x.contains("<IndicadorFacturacion>4</IndicadorFacturacion>"), "{x}");
+    assert!(x.contains("<MontoGravadoI2>") && x.contains("<ITBIS2>16</ITBIS2>") && x.contains("<TotalITBIS2>"), "{x}");
+    assert!(!x.contains("<MontoGravadoI1>") && !x.contains("<TotalITBIS1>"), "{x}");
+}
+#[test] fn itbis16_e32_rfce_e31_e34_are_xsd_valid() {
+    let mut e = env(); setup_full(&e); sell16(&mut e, "k16a", None, None);
+    let s31 = sell16(&mut e, "k16b", Some("131000002"), Some("ACME Dominicana SRL")); sales::refund(&mut e.c, &s31, "CASH", "devolución").unwrap();
+    assert_eq!(3, e.prepare());
+    let rows: Vec<Row> = query(&e.c, "SELECT * FROM e_cf_queue ORDER BY created_at", []).unwrap();
+    for r in &rows { assert_eq!("SIGNED", r.s("state"), "{:?}", r.str("last_error")); }
+    let by = |t: i64| rows.iter().find(|r| r.l("ecf_type") == t).unwrap();
+    let x32 = by(32).s("xml_signed"); assert_valid("e32.xsd", &x32, "E32-16.xml"); assert16(&x32);
+    let r32 = by(32).s("rfce_signed"); assert_valid("rfce32.xsd", &r32, "RFCE32-16.xml"); assert!(r32.contains("<MontoGravadoI2>"));
+    let x31 = by(31).s("xml_signed"); assert_valid("e31.xsd", &x31, "E31-16.xml"); assert16(&x31);
+    let x34 = by(34).s("xml_signed"); assert_valid("e34.xsd", &x34, "E34-16.xml"); assert16(&x34);
+    // (2×75 + 60−5) = 205.00 base, 16% = 32.80
+    assert!(x31.contains("<MontoGravadoI2>205.00</MontoGravadoI2>") && x31.contains("<TotalITBIS2>32.80</TotalITBIS2>"), "{x31}");
+}
