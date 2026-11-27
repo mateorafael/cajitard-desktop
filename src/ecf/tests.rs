@@ -405,3 +405,46 @@ fn assert16(x: &str) {
     // (2×75 + 60−5) = 205.00 base, 16% = 32.80
     assert!(x31.contains("<MontoGravadoI2>205.00</MontoGravadoI2>") && x31.contains("<TotalITBIS2>32.80</TotalITBIS2>"), "{x31}");
 }
+
+/// Per-line 18% / 16% / Exento in one sale: indicadores 1, 2 and 4, totals broken out by rate.
+fn sell_rates(e: &mut Env, key: &str, rnc: Option<&str>, name: Option<&str>) -> String {
+    let ls = [
+        CartLine::new("a", "Café", 1000, 5000, TaxClass::ItbisStandard, 1800),
+        CartLine::new("b", "Arroz", 1000, 4500, TaxClass::ItbisReduced, 1600),
+        CartLine::new("c", "Agua", 1000, 2000, TaxClass::ItbisExempt, 0),
+    ];
+    e.checkout(key, &ls, None, 0, rnc, name)
+}
+fn assert_mixed(x: &str) {
+    assert_eq!(x.matches("<IndicadorFacturacion>1</IndicadorFacturacion>").count(), 1, "{x}");
+    assert_eq!(x.matches("<IndicadorFacturacion>2</IndicadorFacturacion>").count(), 1, "{x}");
+    assert_eq!(x.matches("<IndicadorFacturacion>4</IndicadorFacturacion>").count(), 1, "{x}");
+    assert!(x.contains("<MontoGravadoI1>50.00</MontoGravadoI1>"), "{x}");
+    assert!(x.contains("<MontoGravadoI2>45.00</MontoGravadoI2>"), "{x}");
+    assert!(x.contains("<MontoExento>20.00</MontoExento>"), "{x}");
+    assert!(x.contains("<ITBIS1>18</ITBIS1>") && x.contains("<TotalITBIS1>9.00</TotalITBIS1>"), "{x}");
+    assert!(x.contains("<ITBIS2>16</ITBIS2>") && x.contains("<TotalITBIS2>7.20</TotalITBIS2>"), "{x}");
+    assert!(x.contains("<TotalITBIS>16.20</TotalITBIS>"), "{x}");
+    assert!(x.contains("<MontoTotal>131.20</MontoTotal>"), "{x}");
+    let mut by_name = std::collections::BTreeMap::new();
+    let re = regex::Regex::new(r"<IndicadorFacturacion>(\d)</IndicadorFacturacion>\s*<NombreItem>([^<]+)</NombreItem>").unwrap();
+    for c in re.captures_iter(x) { by_name.insert(c[2].to_string(), c[1].to_string()); }
+    assert_eq!(by_name, std::collections::BTreeMap::from([("Café".into(), "1".into()), ("Arroz".into(), "2".into()), ("Agua".into(), "4".into())]));
+}
+#[test] fn mixed_cart_e32_is_xsd_valid_with_indicators_1_2_and_4() {
+    let mut e = env(); setup_full(&e); sell_rates(&mut e, "mix32", None, None);
+    assert_eq!(1, e.prepare());
+    let x = query(&e.c, "SELECT xml_signed FROM e_cf_queue", []).unwrap()[0].s("xml_signed");
+    assert_valid("e32.xsd", &x, "E32-mix.xml");
+    assert!(x.contains("<TipoeCF>32</TipoeCF>"), "{x}");
+    assert_mixed(&x);
+}
+#[test] fn mixed_cart_e31_is_xsd_valid_with_indicators_1_2_and_4() {
+    let mut e = env(); setup_full(&e); sell_rates(&mut e, "mix31", Some("131000002"), Some("ACME Dominicana SRL"));
+    assert_eq!(1, e.prepare());
+    let x = query(&e.c, "SELECT xml_signed FROM e_cf_queue", []).unwrap()[0].s("xml_signed");
+    assert_valid("e31.xsd", &x, "E31-mix.xml");
+    assert!(x.contains("<TipoeCF>31</TipoeCF>"), "{x}");
+    assert!(x.contains("<RNCComprador>131000002</RNCComprador>"), "{x}");
+    assert_mixed(&x);
+}

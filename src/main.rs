@@ -19,7 +19,7 @@ fn main() -> anyhow::Result<()> {
         let tmp = std::env::temp_dir().join(format!("cajitard-selftest-{}", std::process::id()));
         let mut a = App::with_conn(cajitard::data::db::open_memory()?, &tmp)?;
         cajitard::data::repos::load_demo(&mut a.conn)?; a.reload()?;
-        let id = a.items[0].id.clone(); a.add_item(&id, 1000); a.start_checkout(); a.quick(0);
+        let id = a.items[0].id.clone(); a.add_item(&id, 1000); if let Some(k) = a.cart.first().map(|l| l.key.clone()) { a.set_line_tax(&k, cajitard::core::cart::TaxClass::ItbisStandard); } a.start_checkout(); a.quick(0);
         let sale = a.finish()?;
         let (txt, _) = a.receipt_text();
         let _ = std::fs::remove_dir_all(&tmp);

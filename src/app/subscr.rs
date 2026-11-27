@@ -333,7 +333,7 @@ mod tests {
         repos::load_demo(&mut a.conn).unwrap(); a.reload().unwrap(); a
     }
     fn sell(a: &mut App) -> String {
-        let id = a.items[0].id.clone(); a.add_item(&id, 1000); a.start_checkout(); a.quick(0); a.finish().unwrap()
+        let id = a.items[0].id.clone(); a.add_item(&id, 1000); if let Some(k) = a.cart.first().map(|l| l.key.clone()) { a.set_line_tax(&k, crate::core::cart::TaxClass::ItbisStandard); } a.start_checkout(); a.quick(0); a.finish().unwrap()
     }
     fn set(a: &mut App, json: &str) { sub::save_ok(&a.conn, json, ids::now_ms()); a.sub_load(); }
     struct Stub;
@@ -347,7 +347,7 @@ mod tests {
         set(&mut a, &view_json("past_due", now - 6 * sub::DAY, Some(now - sub::DAY), true));
         assert!(a.sub_gate().blocked);
         // new sale: red block screen, nothing is charged
-        let id = a.items[0].id.clone(); a.add_item(&id, 1000); a.start_checkout();
+        let id = a.items[0].id.clone(); a.add_item(&id, 1000); if let Some(k) = a.cart.first().map(|l| l.key.clone()) { a.set_line_tax(&k, crate::core::cart::TaxClass::ItbisStandard); } a.start_checkout();
         assert_eq!(a.screen, "subblock");
         a.screen = "checkout".into();       // even if the checkout screen were reached, finishing a NEW sale is refused
         assert!(a.finish().is_err()); assert_eq!(a.screen, "subblock");

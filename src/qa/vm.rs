@@ -17,9 +17,16 @@ fn vm() -> App { ids::set_now_ms(0); let mut a = App::with_conn(db::open_memory(
 fn vm_at(d: &std::path::Path, fresh: bool) -> App { let mut a = App::open(d).unwrap(); if fresh { repos::load_demo(&mut a.conn).unwrap(); a.reload().unwrap(); } a }
 fn item(a: &App, n: &str) -> String { a.items.iter().find(|i| i.name == n).unwrap().id.clone() }
 fn add(a: &mut App, n: &str) { let id = item(a, n); a.add_item(&id, 1000); }
+fn tax(a: &mut App, tc: TaxClass) {
+    let keys: Vec<_> = a.cart.iter().map(|l| l.key.clone()).collect();
+    for k in keys { a.set_line_tax(&k, tc); }
+}
 fn sales_n(a: &App) -> i64 { scalar(&a.conn, "SELECT COUNT(*) FROM sales WHERE kind='SALE'", []).unwrap() }
 /// Cobrar exactly like the Checkout screen: Efectivo, "monto exacto", Cobrar.
-fn pay(a: &mut App) -> String { a.start_checkout(); a.quick(0); let id = a.finish().unwrap(); a.home(); id }
+fn pay(a: &mut App) -> String {
+    if a.cart.iter().any(|l| !l.tax_chosen) { tax(a, TaxClass::ItbisStandard); }
+    a.start_checkout(); a.quick(0); let id = a.finish().unwrap(); a.home(); id
+}
 fn last_id(a: &App) -> String { sales::recent(&a.conn, 1).unwrap()[0].s("id") }
 fn all_time(a: &App) -> reports::ReportStats {
     reports::stats(&a.conn, "x", "2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z", "2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", Grain::Month).unwrap()
@@ -36,14 +43,15 @@ fn view_json(state: &str, period_end: Option<i64>, grace: Option<i64>) -> String
 const NOW: i64 = 1_800_000_000_000; const D: i64 = 86_400_000;
 
 // ---- F04 switches
-#[test] fn v01_itbis_switch_updates_total_at_once_and_is_remembered() {
-    let d = dir(); let mut a = vm_at(&d, true); add(&mut a, "Café");
-    assert_eq!(a.totals().total_minor(), 5900);
-    a.set_itbis(false); assert_eq!(a.totals().total_minor(), 5000);
+#[test] fn v01_line_tax_updates_total_at_once_and_blocks_until_chosen() {
+    let d = dir(); let mut a = vm_at(&d, true); add(&mut a, "Café"); // RD$50 sin ITBIS, sin tasa todavía
+    assert!(!a.cart[0].tax_chosen); assert!(!a.can_charge()); assert_eq!(a.totals().total_minor(), 5000);
+    tax(&mut a, TaxClass::ItbisStandard); assert!(a.can_charge()); assert_eq!(a.totals().total_minor(), 5900);
+    tax(&mut a, TaxClass::ItbisExempt); assert_eq!(a.totals().total_minor(), 5000); assert_eq!(a.totals().exempt_minor, 5000);
     a.set_tip(true).unwrap(); assert_eq!(a.totals().total_minor(), 5500);
-    a.set_itbis(true); assert_eq!(a.totals().total_minor(), 6400);
-    a.set_itbis(false); drop(a);
-    let again = vm_at(&d, false); assert!(!again.itbis_on, "ITBIS choice survives a restart"); assert!(again.tip_on);
+    tax(&mut a, TaxClass::ItbisStandard); assert_eq!(a.totals().total_minor(), 6400);
+    drop(a);
+    let again = vm_at(&d, false); assert!(again.tip_on, "propina choice survives a restart");
 }
 #[test] fn v02_para_llevar_waives_tip_for_one_sale_only() {
     let mut a = vm(); a.set_tip(true).unwrap(); add(&mut a, "Café"); a.tip_waived = true;   // "Para llevar"
@@ -51,9 +59,10 @@ const NOW: i64 = 1_800_000_000_000; const D: i64 = 86_400_000;
     assert!(!a.tip_waived); add(&mut a, "Café"); assert_eq!(a.totals().tip_minor, 500);
 }
 #[test] fn v03_open_amount_gets_itbis_on_top_and_ignores_old_included_flag() {
-    let mut a = vm(); a.add_open_amount(10000, "Otro monto", TaxClass::ItbisStandard);
-    assert_eq!(a.totals().total_minor(), 11800); assert!(!a.sale_lines()[0].price_includes_tax);
-    a.set_itbis(false); assert_eq!(a.totals().total_minor(), 10000);
+    let mut a = vm(); a.add_open_amount(10000, "Otro monto");
+    assert!(!a.cart[0].tax_chosen); assert_eq!(a.totals().total_minor(), 10000); assert!(!a.cart[0].price_includes_tax);
+    tax(&mut a, TaxClass::ItbisStandard); assert_eq!(a.totals().total_minor(), 11800);
+    tax(&mut a, TaxClass::ItbisExempt); assert_eq!(a.totals().total_minor(), 10000);
 }
 #[test] fn v04_same_product_merges_and_qty_zero_removes() {
     let mut a = vm(); let c = item(&a, "Café"); a.add_item(&c, 1000); a.add_item(&c, 1000);
@@ -63,30 +72,29 @@ const NOW: i64 = 1_800_000_000_000; const D: i64 = 86_400_000;
 }
 #[test] fn v05_line_discount_on_vm() {
     // Through the same LineDialog path the cart row uses (Descuento 10 %, OK).
-    let mut a = vm(); add(&mut a, "Café"); let key = a.cart[0].key.clone();
+    let mut a = vm(); add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisStandard); let key = a.cart[0].key.clone();
     a.apply_line_edit(&crate::app::ops::LineEdit { key, qty: "1".into(), disc: "10".into(), pct: true, field: 1 });
     assert_eq!(a.cart[0].discount, Some(Discount::Percent(1000)));
     assert_eq!(a.totals().shown_discount_minor(), 500); assert_eq!(a.totals().total_minor(), money::pct(4500, 1800) + 4500);
 }
 
 // ---- F13 Editar venta × switches
-#[test] fn v06_edit_sale_follows_that_sale_itbis_then_restores_the_default() {
+#[test] fn v06_edit_sale_keeps_that_sale_line_tax() {
     let mut a = vm(); repos::set_setting(&a.conn, send_hold::KEY, Some("30")).unwrap();
-    a.set_itbis(false); add(&mut a, "Café"); pay(&mut a); let id = last_id(&a);
-    a.set_itbis(true);
+    add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisExempt); pay(&mut a); let id = last_id(&a);
     a.edit_sale(&id).unwrap(); assert!(a.ops.replacing.is_some());
-    assert!(!a.itbis_on, "editing follows the original sale");
-    a.set_itbis(true); a.set_itbis(false);
-    assert_eq!(repos::setting(&a.conn, "itbis.enabled").as_deref(), Some("1"), "toggling while editing does not change the saved default");
-    a.cancel_edit(); assert!(a.itbis_on, "back to the saved default after No corregir");
-    a.edit_sale(&id).unwrap(); assert!(!a.itbis_on);
-    pay(&mut a); assert!(a.ops.replacing.is_none()); assert!(a.itbis_on, "back to the saved default after charging the correction");
+    assert_eq!(a.cart[0].tax_class, TaxClass::ItbisExempt, "editing keeps the original line rate");
+    assert!(a.cart[0].tax_chosen);
+    tax(&mut a, TaxClass::ItbisStandard); assert_eq!(a.cart[0].tax_class, TaxClass::ItbisStandard);
+    a.cancel_edit(); assert!(a.cart.is_empty());
+    a.edit_sale(&id).unwrap(); assert_eq!(a.cart[0].tax_class, TaxClass::ItbisExempt);
+    pay(&mut a); assert!(a.ops.replacing.is_none()); assert!(a.cart.is_empty());
     assert_eq!(scalar(&a.conn, "SELECT COUNT(*) FROM sales s WHERE kind='SALE' AND id NOT IN (SELECT original_sale_id FROM sales WHERE kind='VOID' AND original_sale_id IS NOT NULL)", []).unwrap(), 1,
         "the corrected sale replaced the old one");
 }
 #[test] fn v07_edit_keeps_total_to_the_centavo() {
     let mut a = vm(); repos::set_setting(&a.conn, send_hold::KEY, Some("30")).unwrap();
-    let c = item(&a, "Café"); a.add_item(&c, 3000); a.global = Some(Discount::Percent(1000));
+    let c = item(&a, "Café"); a.add_item(&c, 3000); tax(&mut a, TaxClass::ItbisStandard); a.global = Some(Discount::Percent(1000));
     let before = a.totals().total_minor(); pay(&mut a); let id = last_id(&a);
     a.edit_sale(&id).unwrap(); assert_eq!(a.totals().total_minor(), before);
 }
@@ -110,7 +118,7 @@ const NOW: i64 = 1_800_000_000_000; const D: i64 = 86_400_000;
     add(&mut a, "Café"); let x = pay(&mut a); add(&mut a, "Pan"); let y = pay(&mut a);
     ids::set_now_ms(NOW + 30 * D); sub::save_ok(&a.conn, &view_json("expired", Some(NOW), Some(NOW + 5 * D)), NOW + 29 * D); a.sub_load();
     assert!(a.sub_gate().blocked);
-    add(&mut a, "Café"); a.start_checkout(); assert_eq!(a.screen, "subblock");
+    add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisStandard); a.start_checkout(); assert_eq!(a.screen, "subblock");
     a.screen = "checkout".into(); assert!(a.finish().is_err()); assert_eq!(sales_n(&a), 2);
     a.clear_cart();
     assert_eq!(sales::void_in_window(&mut a.conn, &x, "void-a").unwrap(), VoidResult::Deleted);
@@ -278,7 +286,8 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
 }
 #[test] fn i5_required_labels() {
     let t = |k: &str| i18n::t("es", k);
-    assert_eq!(t("menu"), "Opciones"); assert_eq!(t("toggle_itbis"), "18% ITBIS"); assert_eq!(t("toggle_tip"), "10% Propina legal");
+    assert_eq!(t("menu"), "Opciones"); assert_eq!(t("tax_18"), "18%"); assert_eq!(t("tax_16"), "16%"); assert_eq!(t("tax_exempt"), "Exento");
+    assert_eq!(t("tax_pick_hint"), "Elige 18%, 16% o Exento en cada producto"); assert_eq!(t("toggle_tip"), "10% Propina legal");
     assert_eq!(t("sub_start"), "Suscribirse"); assert_eq!(t("sub_btn_subscribe"), "Suscribirse");
     assert_eq!(t("sub_alert_title"), "PAGAR SUSCRIPCIÓN"); assert_eq!(t("sub_alert_lose"), "PERDERÁS ACCESO A LA DGII"); assert_eq!(t("sub_pay_now"), "Pagar ahora");
     assert_eq!(t("sub_wz_pay"), "Pagar con HandyPay"); assert!(t("sub_price_month").contains("ITBIS incluido"));
@@ -291,23 +300,27 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
 }
 
 // ---- QaR21Test (16 % × Editar × recibo, propina in Cuadre = Reportes, Dividir pago, RNC de la DGII)
-#[test] fn r01_16_and_18_are_mutually_exclusive_and_both_off_is_exento() {
-    let mut a = vm(); add(&mut a, "Café");
-    assert!(a.itbis_on && !a.itbis16_on); assert_eq!(a.totals().total_minor(), 5900);
-    a.set_itbis16(true); assert!(!a.itbis_on, "16% turns 18% off"); assert_eq!(a.totals().total_minor(), 5800);
+#[test] fn r01_line_can_be_18_16_or_exempt() {
+    let mut a = vm(); add(&mut a, "Café"); // RD$50 sin ITBIS
+    assert!(!a.cart[0].tax_chosen); assert!(!a.can_charge()); assert_eq!(a.totals().total_minor(), 5000);
+    tax(&mut a, TaxClass::ItbisReduced); assert_eq!(a.totals().total_minor(), 5800);
     assert_eq!((a.totals().itbis_red_minor, a.totals().itbis_std_minor), (800, 0));
-    a.set_itbis(true); assert!(!a.itbis16_on, "18% turns 16% off"); assert_eq!(a.totals().total_minor(), 5900);
-    a.set_itbis(false); assert!(!a.itbis16_on); assert_eq!(a.totals().total_minor(), 5000, "both off = exento"); assert_eq!(a.totals().exempt_minor, 5000);
-    a.set_tip(true).unwrap(); a.set_itbis16(true); assert_eq!(a.totals().total_minor(), 5000 + 800 + 500, "propina 10% sin ITBIS on top of 16%");
+    tax(&mut a, TaxClass::ItbisStandard); assert_eq!(a.totals().total_minor(), 5900);
+    tax(&mut a, TaxClass::ItbisExempt); assert_eq!(a.totals().total_minor(), 5000); assert_eq!(a.totals().exempt_minor, 5000);
+    a.set_tip(true).unwrap(); tax(&mut a, TaxClass::ItbisReduced); assert_eq!(a.totals().total_minor(), 5000 + 800 + 500, "propina 10% sin ITBIS on top of 16%");
 }
-#[test] fn r02_16_choice_is_remembered_after_restart() {
-    let d = dir(); let mut a = vm_at(&d, true); a.set_itbis16(true); drop(a);
-    let mut again = vm_at(&d, false); assert!(again.itbis16_on && !again.itbis_on);
-    again.set_itbis(true); drop(again);
-    let third = vm_at(&d, false); assert!(third.itbis_on && !third.itbis16_on);
+#[test] fn r02_mixed_rates_in_one_cart() {
+    let mut a = vm(); add(&mut a, "Café"); add(&mut a, "Pan");
+    let cafe = a.cart.iter().find(|l| l.description == "Café").unwrap().key.clone();
+    let pan = a.cart.iter().find(|l| l.description == "Pan").unwrap().key.clone();
+    a.set_line_tax(&cafe, TaxClass::ItbisStandard);
+    a.set_line_tax(&pan, TaxClass::ItbisReduced);
+    assert_eq!(a.totals().itbis_std_minor, money::pct(a.cart.iter().find(|l| l.description == "Café").unwrap().unit_price_minor, 1800));
+    assert_eq!(a.totals().itbis_red_minor, money::pct(a.cart.iter().find(|l| l.description == "Pan").unwrap().unit_price_minor, 1600));
+    assert!(a.can_charge());
 }
 #[test] fn r03_16_sale_is_stored_reduced_and_receipt_says_itbis_16() {
-    let mut a = vm(); a.set_itbis16(true); add(&mut a, "Café"); add(&mut a, "Pan"); let id = pay(&mut a);
+    let mut a = vm(); add(&mut a, "Café"); add(&mut a, "Pan"); tax(&mut a, TaxClass::ItbisReduced); let id = pay(&mut a);
     for l in sales::lines(&a.conn, &id).unwrap() { assert_eq!(l.s("tax_class"), "ITBIS_REDUCED"); assert_eq!(l.l("tax_rate_bp"), 1600); }
     let s = sales::sale(&a.conn, &id).unwrap().unwrap(); assert_eq!(s.l("itbis_minor"), money::pct(s.l("taxable_minor"), 1600));
     let txt = receipt(&a, &id, true, 32); assert!(txt.contains("ITBIS 16%"), "{txt}"); assert!(!txt.contains("ITBIS 18%"));
@@ -315,24 +328,22 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
 #[test] fn r04_receipt_says_itbis_18_for_a_normal_sale() {
     let mut a = vm(); add(&mut a, "Café"); let id = pay(&mut a); assert!(receipt(&a, &id, true, 32).contains("ITBIS 18%"));
 }
-#[test] fn r05_edit_keeps_the_original_16_then_restores_the_default() {
+#[test] fn r05_edit_keeps_the_original_16() {
     let mut a = vm(); repos::set_setting(&a.conn, send_hold::KEY, Some("30")).unwrap();
-    a.set_itbis16(true); add(&mut a, "Café"); let before = a.totals().total_minor(); let id = pay(&mut a);
-    a.set_itbis(true);
+    add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisReduced); let before = a.totals().total_minor(); let id = pay(&mut a);
     a.edit_sale(&id).unwrap();
-    assert!(a.itbis16_on && !a.itbis_on, "editing keeps that sale's 16%"); assert_eq!(a.totals().total_minor(), before);
-    assert_eq!(repos::setting(&a.conn, "itbis16.enabled").as_deref(), Some("0"), "the default did not change");
-    let new_id = pay(&mut a); assert!(a.itbis_on && !a.itbis16_on, "back to 18% after the correction");
+    assert_eq!(a.cart[0].tax_class, TaxClass::ItbisReduced, "editing keeps that sale's 16%"); assert_eq!(a.totals().total_minor(), before);
+    let new_id = pay(&mut a);
     for l in sales::lines(&a.conn, &new_id).unwrap() { assert_eq!(l.s("tax_class"), "ITBIS_REDUCED", "the corrected sale is still 16%"); }
 }
-#[test] fn r06_edit_of_an_18_sale_while_default_is_16_keeps_18() {
+#[test] fn r06_edit_of_an_18_sale_keeps_18() {
     let mut a = vm(); repos::set_setting(&a.conn, send_hold::KEY, Some("30")).unwrap();
-    add(&mut a, "Café"); let id = pay(&mut a); a.set_itbis16(true);
-    a.edit_sale(&id).unwrap(); assert!(a.itbis_on && !a.itbis16_on);
-    a.cancel_edit(); assert!(a.itbis16_on && !a.itbis_on);
+    add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisStandard); let id = pay(&mut a);
+    a.edit_sale(&id).unwrap(); assert_eq!(a.cart[0].tax_class, TaxClass::ItbisStandard);
+    a.cancel_edit(); assert!(a.cart.is_empty());
 }
 #[test] fn r07_reports_and_cuadre_split_16_and_18() {
-    let mut a = vm(); add(&mut a, "Café"); pay(&mut a); a.set_itbis16(true); add(&mut a, "Café"); pay(&mut a);
+    let mut a = vm(); add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisStandard); pay(&mut a); add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisReduced); pay(&mut a);
     let st = all_time(&a); assert_eq!(st.base.itbis_minor, 1700); assert_eq!(st.total_minor, 5900 + 5800);
     assert_eq!(a.cuadre_view().unwrap().sales_no_tip(), 5900 + 5800);
     assert_eq!(scalar(&a.conn, "SELECT SUM(itbis_minor) FROM sale_lines WHERE tax_class='ITBIS_REDUCED'", []).unwrap(), 800);
@@ -360,7 +371,7 @@ fn maps() -> (std::collections::HashMap<String, String>, std::collections::HashM
 }
 #[test] fn r10_card_first_then_cash_is_stored_and_cash_drawer_only_gets_cash() {
     // Through the real checkout: Tarjeta → "Monto de esta parte" 20 → Pagar una parte → Efectivo RD$50 → Cobrar.
-    let mut a = vm(); add(&mut a, "Café"); let tot = a.totals().total_minor(); assert_eq!(tot, 5900);
+    let mut a = vm(); add(&mut a, "Café"); tax(&mut a, TaxClass::ItbisStandard); let tot = a.totals().total_minor(); assert_eq!(tot, 5900);
     a.start_checkout(); a.co.method = "CARD".into(); a.co.pay_ref = "1234".into(); a.co.split_amt = "20".into(); a.split();
     assert_eq!(a.remaining(), 3900);
     a.co.method = "CASH".into(); a.co.typing = "50".into(); assert!(a.can_finish());

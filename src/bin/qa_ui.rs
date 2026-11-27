@@ -62,24 +62,36 @@ fn t(k: &str) -> String { i18n::t("es", k) }
 
 // ---- the checks (same ids as docs/QA-funcionalidades.md)
 fn v19(e: &mut Env) -> Result<(), String> {
-    e.reset(true); e.add("Café"); let pos = e.ui.global::<Pos>();
-    ensure!(pos.get_total_text() == "RD$59.00", "total {}", pos.get_total_text());
-    pos.invoke_toggle_itbis(); ensure!(pos.get_total_text() == "RD$50.00", "ITBIS off: {}", pos.get_total_text());
-    pos.invoke_toggle_tip(); ensure!(pos.get_total_text() == "RD$55.00", "propina on: {}", pos.get_total_text());
-    ensure!(ui_src("pos.slint").contains("T.t(\"menu\")") && t("menu") == "Opciones", "Opciones button");
-    e.shot("v19-interruptores-total"); Ok(())
+    e.reset(true); e.add("Café"); e.sync(); let pos = e.ui.global::<Pos>();
+    ensure!(pos.get_total_text() == "RD$50.00", "no rate yet: {}", pos.get_total_text());
+    ensure!(!pos.get_can_pay(), "Cobrar must stay blocked until a rate is chosen");
+    ensure!(pos.get_tax_hint() == t("tax_pick_hint"), "hint {}", pos.get_tax_hint());
+    let key = e.st.borrow().cart[0].key.clone();
+    pos.invoke_set_line_tax(key.into(), 1); e.sync();
+    ensure!(pos.get_total_text() == "RD$59.00", "18%: {}", pos.get_total_text());
+    ensure!(pos.get_can_pay(), "Cobrar after 18%");
+    pos.invoke_toggle_tip(); e.sync(); ensure!(pos.get_total_text() == "RD$64.00", "propina on: {}", pos.get_total_text());
+    ensure!(t("menu") == "Opciones", "Opciones button");
+    e.shot("v19-tasa-por-linea"); Ok(())
 }
 fn c01(e: &mut Env) -> Result<(), String> {
-    e.reset(true); e.add("Café"); e.add("Empanada"); let pos = e.ui.global::<Pos>(); let src = ui_src("pos.slint");
-    for k in ["toggle_itbis", "toggle_itbis16", "toggle_tip"] { ensure!(src.contains(&format!("T.t(\"{k}\")")), "switch {k} not on screen"); }
-    ensure!(t("toggle_itbis16") == "16% ITBIS (canasta básica)" && t("toggle_itbis") == "18% ITBIS" && t("toggle_tip") == "10% Propina legal", "labels");
-    let base = { let a = e.st.borrow(); let x = a.totals(); x.taxable_minor() + x.exempt_minor };
-    pos.invoke_toggle_itbis16(); e.sync();
-    ensure!(pos.get_itbis16_on() && !pos.get_itbis_on(), "16 on must turn 18 off");
-    ensure!(pos.get_total_text() == money::format_rd(base + money::pct(base, 1600)), "16% total {}", pos.get_total_text());
-    e.shot("c01-tres-interruptores-16");
-    pos.invoke_toggle_itbis(); e.sync(); ensure!(pos.get_itbis_on() && !pos.get_itbis16_on(), "18 on must turn 16 off");
-    e.shot("c01-tres-interruptores"); Ok(())
+    e.reset(true); e.add("Café"); e.add("Empanada"); e.add("Pan"); e.sync();
+    let pos = e.ui.global::<Pos>(); let src = ui_src("pos.slint");
+    for k in ["tax_18", "tax_16", "tax_exempt", "toggle_tip"] {
+        ensure!(src.contains(&format!("T.t(\"{k}\")")), "label {k} not on screen");
+    }
+    ensure!(t("tax_18") == "18%" && t("tax_16") == "16%" && t("tax_exempt") == "Exento" && t("toggle_tip") == "10% Propina legal", "labels");
+    ensure!(t("tax_pick_hint") == "Elige 18%, 16% o Exento en cada producto", "hint");
+    ensure!(!pos.get_can_pay() && pos.get_tax_hint() == t("tax_pick_hint"), "blocked until every line has a rate");
+    e.shot("c01-sin-tasa");
+    let keys: Vec<String> = e.st.borrow().cart.iter().map(|l| l.key.clone()).collect();
+    pos.invoke_set_line_tax(keys[0].clone().into(), 1);
+    pos.invoke_set_line_tax(keys[1].clone().into(), 2);
+    pos.invoke_set_line_tax(keys[2].clone().into(), 4);
+    e.sync();
+    ensure!(pos.get_can_pay(), "Cobrar after 18/16/Exento");
+    ensure!(pos.get_tax_hint() == "", "hint gone {}", pos.get_tax_hint());
+    e.shot("c01-mixto-18-16-exento"); Ok(())
 }
 fn v12(e: &mut Env) -> Result<(), String> {
     e.reset(true);

@@ -6,7 +6,7 @@ import { Sb, SubBanner } from "sub.slint";
 export struct Tab { id: string, name: string, art: string, on: bool }
 // kind: 0 folder, 1 product, 2 "agregar aquí", 3 "otro monto"
 export struct Tile { kind: int, id: string, name: string, sub: string, art: string, pic: Pic, count: int, peeks: [Pic] }
-export struct CartRow { key: string, desc: string, amount: string, disc: string, qty: string, units: bool, pic: Pic }
+export struct CartRow { key: string, desc: string, amount: string, disc: string, qty: string, units: bool, pic: Pic, tax: int, missing: bool }
 
 export global Pos {
     in property <[Tab]> tabs;
@@ -21,11 +21,14 @@ export global Pos {
     in property <int> cart-count;
     in property <string> discount-text;
     in property <string> subtotal-text;
-    // sale-level toggles: ITBIS 18% / ITBIS 16% (canasta básica, never with 18%) / Propina legal 10%
-    in property <bool> itbis-on: true;
-    in property <string> itbis-text;
-    in property <bool> itbis16-on;
+    // Per-rate totals (empty string hides the row). Propina stays a sale-level toggle.
+    in property <string> itbis18-row;
+    in property <string> itbis18-text;
+    in property <string> itbis16-row;
     in property <string> itbis16-text;
+    in property <string> exempt-row;
+    in property <string> exempt-text;
+    in property <string> tax-hint;
     in property <bool> tip-on;
     in property <string> tip-text;
     in property <string> total-text: "RD$0.00";
@@ -41,8 +44,7 @@ export global Pos {
     callback add-new();
     callback clear-cart();
     callback toggle-tip();
-    callback toggle-itbis();
-    callback toggle-itbis16();
+    callback set-line-tax(string, int);
     callback pay();
     callback menu();
     callback toggle-lang();
@@ -294,35 +296,60 @@ component EmptyCatalog inherits Rectangle {
     }
 }
 
+// Compact horizontal 18% / 16% / Exento chip, matching Android TaxChip.
+component TaxChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    horizontal-stretch: 1;
+    height: 40px;
+    border-radius: 12px;
+    background: selected ? C.primary : C.paper;
+    border-width: 1.5px;
+    border-color: selected ? C.primary : C.line;
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+    Text { text: label; font-size: 15px; font-weight: 700; color: selected ? #FFFFFF : C.ink;
+           width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 component CartRowView inherits Rectangle {
     in property <CartRow> line;
-    height: 84px; background: C.paper;
-    HorizontalLayout {
-        padding-left: 16px; padding-right: 4px; padding-top: 10px; padding-bottom: 10px; spacing: 12px;
-        // Android: tapping the picture or the name opens LineDialog (quantity + discount)
-        Picture { width: 64px; height: 64px; radius: 16px; pic: line.pic; letter-size: 26px;
-            TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; } }
-        VerticalLayout {
-            alignment: center; horizontal-stretch: 1;
-            TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; }
-            Text { text: line.desc; font-size: 18px; font-weight: 600; color: C.ink; overflow: elide; }
-            Text { text: line.amount; font-size: 18px; font-weight: 800; color: C.ink; }
-            if line.disc != "": Text { text: line.disc; font-size: 15px; color: C.ok; }
+    height: 132px; background: line.missing ? C.warn-bg : C.paper;
+    VerticalLayout {
+        padding-left: 16px; padding-right: 4px; padding-top: 8px; padding-bottom: 10px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px; min-height: 64px;
+            // Android: tapping the picture or the name opens LineDialog (quantity + discount)
+            Picture { width: 64px; height: 64px; radius: 16px; pic: line.pic; letter-size: 26px;
+                TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; } }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                TouchArea { clicked => { Pos.edit-line(line.key); } mouse-cursor: pointer; }
+                Text { text: line.desc; font-size: 18px; font-weight: 600; color: C.ink; overflow: elide; }
+                Text { text: line.amount; font-size: 18px; font-weight: 800; color: C.ink; }
+                if line.disc != "": Text { text: line.disc; font-size: 15px; color: C.ok; }
+            }
+            if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+                Rectangle { width: 52px; height: 52px; border-radius: 26px; background: dta.pressed ? C.line : dta.has-hover ? #E4E7E1 : C.chip;
+                    Ico { source: line.qty == "1" ? Icons.delete-outline : Icons.remove; tint: line.qty == "1" ? C.danger : C.ink; width: 26px; height: 26px; } }
+                dta := TouchArea { clicked => { Pos.dec(line.key); } mouse-cursor: pointer; } }
+            if line.units: Text { min-width: 28px; text: line.qty; font-size: 22px; font-weight: 800; color: C.ink; horizontal-alignment: center; vertical-alignment: center; }
+            if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+                Rectangle { width: 52px; height: 52px; border-radius: 26px; background: ita.pressed ? #C8E6E0 : ita.has-hover ? #D2EBE6 : C.primary-soft;
+                    Ico { source: Icons.add; tint: C.primary-dark; width: 26px; height: 26px; } }
+                ita := TouchArea { clicked => { Pos.inc(line.key); } mouse-cursor: pointer; } }
+            if !line.units: Text { text: line.qty; font-size: 17px; color: C.muted; vertical-alignment: center; }
+            if !line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
+                Rectangle { width: 52px; height: 52px; border-radius: 26px; background: rta.has-hover ? #E4E7E1 : C.chip;
+                    Ico { source: Icons.delete-outline; tint: C.danger; width: 26px; height: 26px; } }
+                rta := TouchArea { clicked => { Pos.remove(line.key); } mouse-cursor: pointer; } }
         }
-        if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
-            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: dta.pressed ? C.line : dta.has-hover ? #E4E7E1 : C.chip;
-                Ico { source: line.qty == "1" ? Icons.delete-outline : Icons.remove; tint: line.qty == "1" ? C.danger : C.ink; width: 26px; height: 26px; } }
-            dta := TouchArea { clicked => { Pos.dec(line.key); } mouse-cursor: pointer; } }
-        if line.units: Text { min-width: 28px; text: line.qty; font-size: 22px; font-weight: 800; color: C.ink; horizontal-alignment: center; vertical-alignment: center; }
-        if line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
-            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: ita.pressed ? #C8E6E0 : ita.has-hover ? #D2EBE6 : C.primary-soft;
-                Ico { source: Icons.add; tint: C.primary-dark; width: 26px; height: 26px; } }
-            ita := TouchArea { clicked => { Pos.inc(line.key); } mouse-cursor: pointer; } }
-        if !line.units: Text { text: line.qty; font-size: 17px; color: C.muted; vertical-alignment: center; }
-        if !line.units: Rectangle { width: 64px; height: 64px; y: (parent.height - self.height) / 2;
-            Rectangle { width: 52px; height: 52px; border-radius: 26px; background: rta.has-hover ? #E4E7E1 : C.chip;
-                Ico { source: Icons.delete-outline; tint: C.danger; width: 26px; height: 26px; } }
-            rta := TouchArea { clicked => { Pos.remove(line.key); } mouse-cursor: pointer; } }
+        HorizontalLayout {
+            padding-right: 12px; spacing: 6px;
+            TaxChip { label: T.t("tax_18"); selected: line.tax == 1; clicked => { Pos.set-line-tax(line.key, 1); } }
+            TaxChip { label: T.t("tax_16"); selected: line.tax == 2; clicked => { Pos.set-line-tax(line.key, 2); } }
+            TaxChip { label: T.t("tax_exempt"); selected: line.tax == 4; horizontal-stretch: 1.15; clicked => { Pos.set-line-tax(line.key, 4); } }
+        }
     }
     Rectangle { x: 92px; y: parent.height - 1px; height: 1px; width: parent.width - 92px; background: C.line; }
 }
@@ -368,22 +395,30 @@ component CartPanel inherits Rectangle {
         }
         if Pos.cart-count > 0: Flickable {
             vertical-stretch: 1;
-            content-height: Pos.cart.length * 84px;
-            for r[i] in Pos.cart: CartRowView { y: i * 84px; width: parent.width; line: r; }
+            content-height: Pos.cart.length * 132px;
+            for r[i] in Pos.cart: CartRowView { y: i * 132px; width: parent.width; line: r; }
         }
         VerticalLayout {
             padding: 16px; spacing: 4px; vertical-stretch: 0;
             Rectangle { height: 1px; background: C.line; }
             Rectangle { height: 8px; }
-            // Prices are without ITBIS; the toggles add 18% or 16% ITBIS (never both) and 10% propina on top, right away.
+            // Prices are without ITBIS; each line has its own 18% / 16% / Exento, and Propina 10% is still for the whole sale.
             if Pos.discount-text != "": HorizontalLayout {
                 Text { text: T.t("discount"); font-size: 17px; color: C.ok; horizontal-stretch: 1; }
                 Text { text: Pos.discount-text; font-size: 17px; color: C.ok; font-weight: 800; } }
             HorizontalLayout {
                 Text { text: T.t("cart_subtotal"); font-size: 17px; color: C.muted; horizontal-stretch: 1; }
                 Text { text: Pos.subtotal-text; font-size: 17px; color: C.ink; font-weight: 800; } }
-            ToggleLine { label: T.t("toggle_itbis"); on: Pos.itbis-on; amount: Pos.itbis-text; toggled => { Pos.toggle-itbis(); } }
-            ToggleLine { label: T.t("toggle_itbis16"); on: Pos.itbis16-on; amount: Pos.itbis16-text; toggled => { Pos.toggle-itbis16(); } }
+            if Pos.itbis18-row != "": HorizontalLayout {
+                Text { text: Pos.itbis18-row; font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                Text { text: Pos.itbis18-text; font-size: 17px; color: C.ink; font-weight: 800; } }
+            if Pos.itbis16-row != "": HorizontalLayout {
+                Text { text: Pos.itbis16-row; font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                Text { text: Pos.itbis16-text; font-size: 17px; color: C.ink; font-weight: 800; } }
+            if Pos.exempt-row != "": HorizontalLayout {
+                Text { text: Pos.exempt-row; font-size: 17px; color: C.muted; horizontal-stretch: 1; }
+                Text { text: Pos.exempt-text; font-size: 17px; color: C.ink; font-weight: 800; } }
+            if Pos.tax-hint != "": Text { text: Pos.tax-hint; font-size: 16px; font-weight: 600; color: C.warn; wrap: word-wrap; }
             ToggleLine { label: T.t("toggle_tip"); on: Pos.tip-on; amount: Pos.tip-text; toggled => { Pos.toggle-tip(); } }
             HorizontalLayout {
                 Text { text: T.t("total"); font-size: 19px; color: C.muted; horizontal-stretch: 1; vertical-alignment: center; }

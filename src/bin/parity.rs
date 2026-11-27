@@ -64,7 +64,13 @@ fn main() -> anyhow::Result<()> {
     pos.invoke_select_tab(bebidas.clone().into());
     for id in [&cafe, &cafe, &refresco] { pos.invoke_tap_tile(1, id.clone().into()); }
     shot("p02-carpeta-y-carrito");
-    pos.invoke_toggle_itbis16(); shot("p02b-carrito-16"); pos.invoke_toggle_itbis();
+    {
+        let keys: Vec<String> = state.borrow().cart.iter().map(|l| l.key.clone()).collect();
+        if let Some(k) = keys.get(0) { pos.invoke_set_line_tax(k.clone().into(), 1); }
+        if let Some(k) = keys.get(1) { pos.invoke_set_line_tax(k.clone().into(), 2); }
+        sync(&state);
+    }
+    shot("p02b-carrito-mixto");
     pos.invoke_tap_tile(3, "".into()); shot("p03-otro-monto"); ui.global::<Oa>().set_open(false);
     pos.invoke_pay(); shot("p04-cobrar");
     { let co = ui.global::<Co>(); co.invoke_method_picked("CARD".into()); co.set_more(true); co.set_split_amt("20".into()); co.invoke_split(); shot("p04b-tarjeta-parte");

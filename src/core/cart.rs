@@ -29,6 +29,8 @@ pub struct CartLine {
     pub unit_price_minor: i64,
     pub tax_class: TaxClass,
     pub tax_bp: i32,
+    /// False until the cashier picks 18% / 16% / Exento on this line.
+    pub tax_chosen: bool,
     pub options: Vec<OptionPick>,
     pub discount: Option<Discount>,
     pub unit_cost_minor: Option<i64>,
@@ -40,7 +42,7 @@ pub struct CartLine {
 impl CartLine {
     pub fn new(key: &str, description: &str, qty_milli: i64, unit_price_minor: i64, tax_class: TaxClass, tax_bp: i32) -> Self {
         CartLine { key: key.into(), item_id: None, description: description.into(), unit: "UND".into(), qty_milli, unit_price_minor, tax_class, tax_bp,
-            options: vec![], discount: None, unit_cost_minor: None, is_open_amount: false, is_service: false, price_includes_tax: false }
+            tax_chosen: true, options: vec![], discount: None, unit_cost_minor: None, is_open_amount: false, is_service: false, price_includes_tax: false }
     }
     pub fn with_discount(mut self, d: Option<Discount>) -> Self { self.discount = d; self }
     pub fn inclusive(mut self, on: bool) -> Self { self.price_includes_tax = on; self }
@@ -81,8 +83,10 @@ pub struct CartTotals {
 impl CartTotals {
     pub fn taxable_minor(&self) -> i64 { self.taxable_std_minor + self.taxable_red_minor }
     pub fn itbis_minor(&self) -> i64 { self.itbis_std_minor + self.itbis_red_minor }
+    /// Pre-ITBIS net of every line, including ones that still have no rate chosen.
+    pub fn net_before_itbis_minor(&self) -> i64 { self.lines.iter().map(|l| l.net_minor).sum() }
     /// Fiscal total of the goods (what sales.total_minor stores): base + ITBIS, without propina.
-    pub fn goods_total_minor(&self) -> i64 { self.taxable_minor() + self.exempt_minor + self.itbis_minor() }
+    pub fn goods_total_minor(&self) -> i64 { self.lines.iter().map(|l| l.charge_minor()).sum() }
     /// What the customer pays: goods + propina legal.
     pub fn total_minor(&self) -> i64 { self.goods_total_minor() + self.tip_minor }
     pub fn charge_discount_minor(&self) -> i64 { self.lines.iter().map(|l| l.charge_discount_minor).sum() }
@@ -90,11 +94,13 @@ impl CartTotals {
     pub fn shown_discount_minor(&self) -> i64 { self.lines.iter().map(|l| l.shown_discount_minor()).sum() }
 }
 
-/// Sale-level toggles (replace the per-product tax), like `CartMath.withToggles`: every price is WITHOUT ITBIS; `itbis_on` adds 18%,
-/// `itbis16_on` (canasta básica) adds 16% (indicador 2); both off = exento (indicador 4). Mutually exclusive: 18% wins if both are passed.
+/// True when the cart is not empty and every line has 18%, 16% or Exento chosen.
+pub fn all_lines_have_tax(lines: &[CartLine]) -> bool { !lines.is_empty() && lines.iter().all(|l| l.tax_chosen) }
+
+/// Apply one rate to every line (tests / helpers). Live sales set tax per line instead.
 pub fn with_toggles(lines: &[CartLine], itbis_on: bool, itbis_bp: i32, itbis16_on: bool, itbis16_bp: i32) -> Vec<CartLine> {
     lines.iter().map(|l| {
-        let mut c = l.clone(); c.price_includes_tax = false;
+        let mut c = l.clone(); c.price_includes_tax = false; c.tax_chosen = true;
         if itbis_on { c.tax_class = TaxClass::ItbisStandard; c.tax_bp = itbis_bp; }
         else if itbis16_on { c.tax_class = TaxClass::ItbisReduced; c.tax_bp = itbis16_bp; }
         else { c.tax_class = TaxClass::ItbisExempt; c.tax_bp = 0; }
@@ -123,7 +129,7 @@ pub fn totals(lines: &[CartLine], global: Option<Discount>, tip_bp: i32) -> Cart
     let global_disc = discount_of(base, global);
     let alloc = allocate(global_disc, &after_line);
     let lt: Vec<LineTotals> = lines.iter().enumerate().map(|(i, l)| {
-        let rate = if l.tax_class == TaxClass::ItbisExempt { 0 } else { l.tax_bp };
+        let rate = if !l.tax_chosen || l.tax_class == TaxClass::ItbisExempt { 0 } else { l.tax_bp };
         let after = after_line[i] - alloc[i];
         if l.price_includes_tax {
             let net = money::remove_tax(after, rate); let itbis = after - net;
@@ -142,11 +148,11 @@ pub fn totals(lines: &[CartLine], global: Option<Discount>, tip_bp: i32) -> Cart
     CartTotals {
         subtotal_minor: lt.iter().map(|x| x.gross_minor).sum(),
         discount_minor: lt.iter().map(|x| x.discount_minor).sum(),
-        taxable_std_minor: sum(&|x| x.line.tax_class == TaxClass::ItbisStandard, &|x| x.net_minor),
-        taxable_red_minor: sum(&|x| x.line.tax_class == TaxClass::ItbisReduced, &|x| x.net_minor),
-        exempt_minor: sum(&|x| x.line.tax_class == TaxClass::ItbisExempt, &|x| x.net_minor),
-        itbis_std_minor: sum(&|x| x.line.tax_class == TaxClass::ItbisStandard, &|x| x.itbis_minor),
-        itbis_red_minor: sum(&|x| x.line.tax_class == TaxClass::ItbisReduced, &|x| x.itbis_minor),
+        taxable_std_minor: sum(&|x| x.line.tax_chosen && x.line.tax_class == TaxClass::ItbisStandard, &|x| x.net_minor),
+        taxable_red_minor: sum(&|x| x.line.tax_chosen && x.line.tax_class == TaxClass::ItbisReduced, &|x| x.net_minor),
+        exempt_minor: sum(&|x| x.line.tax_chosen && x.line.tax_class == TaxClass::ItbisExempt, &|x| x.net_minor),
+        itbis_std_minor: sum(&|x| x.line.tax_chosen && x.line.tax_class == TaxClass::ItbisStandard, &|x| x.itbis_minor),
+        itbis_red_minor: sum(&|x| x.line.tax_chosen && x.line.tax_class == TaxClass::ItbisReduced, &|x| x.itbis_minor),
         tip_bp,
         tip_minor: tip_of(net_sum, tip_bp),
         lines: lt,
@@ -297,5 +303,42 @@ mod tests {
     #[test] fn menu_price_before_itbis_with_propina() {
         let t = totals(&[std("Fresa Frozen", 1000, 30000)], None, TIP_BP);
         assert_eq!(30000, t.taxable_minor()); assert_eq!(5400, t.itbis_minor()); assert_eq!(3000, t.tip_minor); assert_eq!(38400, t.total_minor());
+    }
+
+
+    #[test] fn items_enter_without_a_rate_and_charge_is_blocked() {
+        let mut a = std("Café", 1000, 5000); a.tax_chosen = false;
+        let mut b = std("Pan", 1000, 4000); b.tax_chosen = false;
+        let cart = [a.clone(), b.clone()];
+        assert!(!all_lines_have_tax(&cart));
+        let t = totals(&cart, None, 0);
+        assert_eq!(9000, t.net_before_itbis_minor());
+        assert_eq!(0, t.itbis_minor());
+        assert_eq!(0, t.exempt_minor);
+        assert_eq!(0, t.taxable_minor());
+        assert_eq!(9000, t.total_minor());
+    }
+
+    #[test] fn mixed_18_16_exempt_breaks_out_itbis_by_rate() {
+        let cart = [
+            line("Café", 1000, 5000, TaxClass::ItbisStandard, 1800, None),
+            line("Arroz", 1000, 4500, TaxClass::ItbisReduced, 1600, None),
+            line("Agua", 1000, 2000, TaxClass::ItbisExempt, 0, None),
+        ];
+        assert!(all_lines_have_tax(&cart));
+        let t = totals(&cart, None, 0);
+        assert_eq!(5000, t.taxable_std_minor); assert_eq!(900, t.itbis_std_minor);
+        assert_eq!(4500, t.taxable_red_minor); assert_eq!(720, t.itbis_red_minor);
+        assert_eq!(2000, t.exempt_minor);
+        assert_eq!(1620, t.itbis_minor());
+        assert_eq!(13120, t.total_minor());
+        assert_eq!(13120, t.goods_total_minor());
+    }
+
+    #[test] fn checkout_stays_blocked_if_any_line_is_still_unset() {
+        let almost = [std("A", 1000, 1000), { let mut b = std("B", 1000, 1000); b.tax_chosen = false; b }];
+        assert!(!all_lines_have_tax(&almost));
+        assert!(!all_lines_have_tax(&[]));
+        assert!(all_lines_have_tax(&[line("A", 1000, 1000, TaxClass::ItbisExempt, 0, None)]));
     }
 }

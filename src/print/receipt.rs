@@ -21,6 +21,9 @@ pub struct ReceiptData {
     pub tip: i64,
     /// ITBIS rate of the sale (1800 / 1600) when all taxed lines share one rate; shown as "ITBIS 18%" / "ITBIS 16%".
     pub itbis_bp: Option<i64>,
+    /// ITBIS broken out by rate (0 if that rate is not in the sale).
+    pub itbis_std: i64,
+    pub itbis_red: i64,
 }
 
 /// Type names per DGII nomenclature.
@@ -59,7 +62,12 @@ pub fn blocks(d: &ReceiptData, cols: usize, es: bool) -> Vec<Block> {
     o.push(Block::Rule);
     if d.discount != 0 { o.push(Block::pair(if es { "Descuento" } else { "Discount" }, format!("-{}", money::format(d.discount)))); }
     o.push(Block::pair(if es { "Subtotal sin ITBIS" } else { "Subtotal before ITBIS" }, money::format(d.subtotal - d.discount)));
-    o.push(Block::pair(match d.itbis_bp { Some(bp) if bp > 0 => format!("ITBIS {}%", bp / 100), _ => "ITBIS".into() }, money::format(d.itbis)));
+    match (d.itbis_std > 0, d.itbis_red > 0) {
+        (true, true) => { o.push(Block::pair("ITBIS 18%", money::format(d.itbis_std))); o.push(Block::pair("ITBIS 16%", money::format(d.itbis_red))); }
+        (true, false) => o.push(Block::pair("ITBIS 18%", money::format(d.itbis_std))),
+        (false, true) => o.push(Block::pair("ITBIS 16%", money::format(d.itbis_red))),
+        (false, false) => o.push(Block::pair(match d.itbis_bp { Some(bp) if bp > 0 => format!("ITBIS {}%", bp / 100), _ => "ITBIS".into() }, money::format(d.itbis))),
+    }
     if d.tip != 0 { o.push(Block::pair(if es { "Propina legal 10%" } else { "Service charge 10%" }, money::format(d.tip))); }
     o.push(Block::Pair2 { left: "TOTAL".into(), right: format!("RD${}", money::format(d.total)), bold: true });
     for (m, a) in &d.payments { o.push(Block::pair(m.clone(), money::format(*a))); }
@@ -109,6 +117,8 @@ pub fn load(c: &Connection, sale_id: &str, es: bool, t: &dyn Fn(&str) -> String)
     let lines = repos::sale_lines(c, sale_id)?;
     let mut rates: Vec<i64> = lines.iter().filter(|l| l.itbis != 0).map(|l| l.tax_rate_bp).collect(); rates.sort(); rates.dedup();
     let rate = if rates.len() == 1 { Some(rates[0]) } else { None };
+    let itbis_std = lines.iter().filter(|l| l.tax_class == "ITBIS_STANDARD").map(|l| l.itbis).sum();
+    let itbis_red = lines.iter().filter(|l| l.tax_class == "ITBIS_REDUCED").map(|l| l.itbis).sum();
     Ok(ReceiptData {
         biz_name: b.as_ref().and_then(|b| b.trade_name.clone().or(Some(b.legal_name.clone()))).or_else(|| repos::setting(c, "biz.display")).unwrap_or_else(|| "CajitaRD".into()),
         rnc: b.as_ref().map(|b| b.rnc.clone()), address: b.as_ref().and_then(|b| b.address.clone()), phone: b.as_ref().and_then(|b| b.phone.clone()),
@@ -119,7 +129,7 @@ pub fn load(c: &Connection, sale_id: &str, es: bool, t: &dyn Fn(&str) -> String)
         payments: pays.iter().map(|p| (t(&p.method), p.amount)).collect(), change: pays.iter().filter_map(|p| p.change).sum(),
         qr_url: q.as_ref().and_then(|q| q.qr_url.clone()), security_code: q.as_ref().and_then(|q| q.security_code.clone()), signed_at: q.as_ref().and_then(|q| q.signed_at.clone()),
         ecf_state: if sim { Some("SIMULATED".into()) } else { q.as_ref().map(|q| q.state.clone()) }, contingency: q.as_ref().is_some_and(|q| q.contingency),
-        footer: repos::setting(c, "receipt.footer"), tip: s.tip, itbis_bp: rate,
+        footer: repos::setting(c, "receipt.footer"), tip: s.tip, itbis_bp: rate, itbis_std, itbis_red,
     })
 }
 
@@ -130,7 +140,7 @@ mod tests {
         ReceiptData { biz_name: "Mala Noche No!".into(), rnc: Some("101000001".into()), address: None, phone: None, kind: "SALE".into(), ecf_type: 32, encf: None,
             issued_at: "10-11-2026 21:00".into(), buyer_rnc: None, buyer_name: None, lines: vec![ReceiptLine { qty: "1".into(), desc: "GP Honey".into(), amount: 30000 }],
             subtotal: 30000, discount: 0, itbis: 5400, total: 38400, payments: vec![("Efectivo".into(), 38400)], change: 0, qr_url: None, security_code: None,
-            signed_at: None, ecf_state: None, contingency: false, footer: None, tip: 3000, itbis_bp: None }
+            signed_at: None, ecf_state: None, contingency: false, footer: None, tip: 3000, itbis_bp: None, itbis_std: 0, itbis_red: 0 }
     }
     /// PropinaTest.receipt_shows_propina_line (same strings as Android).
     #[test] fn receipt_shows_propina_line() {
@@ -169,5 +179,23 @@ mod tests {
         for l in txt.lines() { assert!(l.chars().count() <= 32, "{l}"); }
         let en = preview(&blocks(&data(), 48, false), 48);
         assert!(en.contains("PROVISIONAL RECEIPT")); assert!(en.contains("Service charge 10%"));
+    }
+
+
+    #[test] fn mixed_sale_breaks_out_itbis_18_and_16() {
+        let d = ReceiptData { lines: vec![
+            ReceiptLine { qty: "1".into(), desc: "Café".into(), amount: 5000 },
+            ReceiptLine { qty: "1".into(), desc: "Arroz".into(), amount: 4500 },
+            ReceiptLine { qty: "1".into(), desc: "Agua".into(), amount: 2000 },
+        ], subtotal: 11500, itbis: 1620, total: 13120, payments: vec![("Efectivo".into(), 13120)], itbis_std: 900, itbis_red: 720, ..data() };
+        let txt = preview(&blocks(&d, 32, true), 32);
+        assert!(txt.contains("ITBIS 18%"), "{txt}");
+        assert!(txt.contains("ITBIS 16%"), "{txt}");
+        assert!(txt.contains("9.00") && txt.contains("7.20"), "{txt}");
+        assert!(txt.contains("131.20"), "{txt}");
+        let pos = |s: &str| txt.find(s).unwrap_or_else(|| panic!("missing {s} in {txt}"));
+        assert!(pos("Subtotal sin ITBIS") < pos("ITBIS 18%"));
+        assert!(pos("ITBIS 18%") < pos("ITBIS 16%"));
+        assert!(pos("ITBIS 16%") < pos("TOTAL"));
     }
 }

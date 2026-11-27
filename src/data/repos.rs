@@ -199,6 +199,7 @@ pub fn checkout_in(tx: &Connection, req: &CheckoutRequest) -> Result<String> {
 fn insert_lines(tx: &Connection, sale_id: &str, t: &CartTotals, sign: i64) -> Result<()> {
     for (i, lt) in t.lines.iter().enumerate() {
         let l = &lt.line; let line_id = ids::uuid_v7();
+        anyhow::ensure!(l.tax_chosen, "each cart line needs 18%, 16% or Exento");
         let unit_price = if l.price_includes_tax { money::remove_tax(l.unit_price_minor, if l.tax_class == TaxClass::ItbisExempt { 0 } else { l.tax_bp }) } else { l.unit_price_minor };
         tx.execute("INSERT INTO sale_lines(id,sale_id,line_no,item_id,is_open_amount,description,unit,qty_milli,unit_price_minor,gross_minor,discount_minor,
             tax_class,tax_rate_bp,itbis_minor,net_minor,unit_cost_minor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

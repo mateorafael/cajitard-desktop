@@ -51,13 +51,7 @@ pub struct App {
     pub global: Option<Discount>,
     pub tip_on: bool,
     pub tip_waived: bool,
-    /// "ITBIS 18%" toggle at the end of the sale (setting "itbis.enabled"; on unless turned off). Prices are always without ITBIS.
-    pub itbis_on: bool,
-    /// "16% ITBIS (canasta básica)" toggle (setting "itbis16.enabled"). Never on together with 18%. Both off = exento.
-    pub itbis16_on: bool,
-    /// The saved choice for new sales. While correcting a sale ("Editar") the switches follow that sale and are not saved.
-    pub itbis_saved: bool,
-    pub itbis16_saved: bool,
+    /// Prices are always without ITBIS. The cashier picks 18% / 16% / Exento on each cart line.
     pub checkout_key: String,
     pub co: CheckoutState,
     pub last_sale: Option<String>,
@@ -179,11 +173,9 @@ impl App {
         std::fs::create_dir_all(&img_dir)?;
         let lang = repos::setting(&conn, "app.lang").unwrap_or_else(|| "es".into());
         let tip_on = repos::setting(&conn, "tip.enabled").as_deref() == Some("1");
-        let itbis16_on = repos::setting(&conn, "itbis16.enabled").as_deref() == Some("1");
-        let itbis_on = !itbis16_on && repos::setting(&conn, "itbis.enabled").as_deref() != Some("0");
         let _ = repos::cash_current_or_open(&conn); // automatic, invisible cash session (fondo 0) — same as Android
         let mut a = App { conn, data_dir: data_dir.into(), img_dir, lang, screen: "pos".into(), cats: vec![], items: vec![], sel: None, cart: vec![], global: None,
-            tip_on, tip_waived: false, itbis_on, itbis16_on, itbis_saved: itbis_on, itbis16_saved: itbis16_on, checkout_key: ids::uuid_v7(), co: CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() },
+            tip_on, tip_waived: false, checkout_key: ids::uuid_v7(), co: CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() },
             last_sale: None, receipt_msg: String::new(), toast: String::new(), oa_amt: String::new(), update: None, ops: ops::Ops::default(),
             certs: dgii::certs(), wz: dgii::Wiz::default(), bg: dgii::Bg::default(), images: HashMap::new() };
         // "Modo demostración" is gone (Android 0.9.22): an old DEMO setting falls back to the real setup, without touching any data.
@@ -199,13 +191,17 @@ impl App {
         Ok(())
     }
     pub fn set_tip(&mut self, on: bool) -> Result<()> { self.tip_on = on; self.tip_waived = false; repos::set_setting(&self.conn, "tip.enabled", Some(if on { "1" } else { "0" })) }
-    pub fn set_itbis(&mut self, on: bool) { self.itbis_on = on; if on { self.itbis16_on = false; } self.save_itbis(); }
-    pub fn set_itbis16(&mut self, on: bool) { self.itbis16_on = on; if on { self.itbis_on = false; } self.save_itbis(); }
-    fn save_itbis(&mut self) {
-        if self.ops.replacing.is_some() { return; } // correcting a sale: follow that sale, don't change the default
-        self.itbis_saved = self.itbis_on; self.itbis16_saved = self.itbis16_on;
-        let _ = repos::set_setting(&self.conn, "itbis.enabled", Some(if self.itbis_on { "1" } else { "0" }));
-        let _ = repos::set_setting(&self.conn, "itbis16.enabled", Some(if self.itbis16_on { "1" } else { "0" }));
+    pub fn can_charge(&self) -> bool { cart::all_lines_have_tax(&self.cart) }
+    pub fn set_line_tax(&mut self, key: &str, tc: TaxClass) {
+        let today = repos::today();
+        let bp = match tc {
+            TaxClass::ItbisStandard => Some(repos::rate_bp(&self.conn, tc, &today)).filter(|r| *r > 0).unwrap_or(1800),
+            TaxClass::ItbisReduced => Some(repos::rate_bp(&self.conn, tc, &today)).filter(|r| *r > 0).unwrap_or(1600),
+            TaxClass::ItbisExempt => 0,
+        };
+        if let Some(l) = self.cart.iter_mut().find(|l| l.key == key) {
+            l.tax_class = tc; l.tax_bp = bp; l.tax_chosen = true; l.price_includes_tax = false;
+        }
     }
     pub fn set_lang(&mut self, l: &str) { self.lang = l.into(); let _ = repos::set_setting(&self.conn, "app.lang", Some(l)); }
 
@@ -223,28 +219,20 @@ impl App {
 
     // ---------- cart (same rules as Vm.kt) ----------
     pub fn tip_bp(&self) -> i32 { if self.tip_on && !self.tip_waived { TIP_BP } else { 0 } }
-    /// The cart as it will be charged: the sale-level switches decide the tax of every line (CartMath.withToggles).
-    pub fn sale_lines(&self) -> Vec<CartLine> {
-        let today = repos::today();
-        let r18 = Some(repos::rate_bp(&self.conn, TaxClass::ItbisStandard, &today)).filter(|r| *r > 0).unwrap_or(1800);
-        let r16 = Some(repos::rate_bp(&self.conn, TaxClass::ItbisReduced, &today)).filter(|r| *r > 0).unwrap_or(1600);
-        cart::with_toggles(&self.cart, self.itbis_on, r18, self.itbis16_on, r16)
-    }
-    pub fn totals(&self) -> CartTotals { cart::totals(&self.sale_lines(), self.global, self.tip_bp()) }
+    pub fn totals(&self) -> CartTotals { cart::totals(&self.cart, self.global, self.tip_bp()) }
     pub fn add_item(&mut self, id: &str, qty_milli: i64) {
         let Some(i) = self.items.iter().find(|i| i.id == id).cloned() else { return };
-        let bp = repos::rate_bp(&self.conn, i.tax_class, &repos::today());
         if let Some(l) = self.cart.iter_mut().find(|l| l.item_id.as_deref() == Some(&i.id) && l.options.is_empty() && l.discount.is_none() && !i.is_bulk()) {
             l.qty_milli += qty_milli; return;
         }
-        let mut l = CartLine::new(&ids::uuid_v7(), &i.name, qty_milli, i.price_minor, i.tax_class, bp).inclusive(i.price_includes_tax);
+        let mut l = CartLine::new(&ids::uuid_v7(), &i.name, qty_milli, i.price_minor, TaxClass::ItbisStandard, 0);
         l.item_id = Some(i.id.clone()); l.unit = i.unit.clone(); l.unit_cost_minor = i.cost_minor; l.is_service = i.is_service();
+        l.tax_chosen = false; l.price_includes_tax = false;
         self.cart.push(l);
     }
-    pub fn add_open_amount(&mut self, amount: i64, desc: &str, tc: TaxClass) {
-        let bp = repos::rate_bp(&self.conn, tc, &repos::today());
-        let mut l = CartLine::new(&ids::uuid_v7(), desc, 1000, amount, tc, bp); // typed amount is without ITBIS, like every price: the switch adds 18% on top
-        l.is_open_amount = true;
+    pub fn add_open_amount(&mut self, amount: i64, desc: &str) {
+        let mut l = CartLine::new(&ids::uuid_v7(), desc, 1000, amount, TaxClass::ItbisStandard, 0);
+        l.is_open_amount = true; l.tax_chosen = false; l.price_includes_tax = false;
         self.cart.push(l);
     }
     pub fn set_qty(&mut self, key: &str, q: i64) {
@@ -262,12 +250,12 @@ impl App {
     }
     pub fn clear_cart(&mut self) {
         self.cart.clear(); self.global = None; self.tip_waived = false; self.checkout_key = ids::uuid_v7();
-        if self.ops.replacing.is_none() { self.itbis_on = self.itbis_saved; self.itbis16_on = self.itbis16_saved; }
     }
 
     // ---------- checkout (CheckoutScreen.kt) ----------
     pub fn start_checkout(&mut self) {
         // Suscripción: ONLY new sales are ever blocked (red screen). Everything else in the app keeps working.
+        if !self.can_charge() { self.toast = self.t("tax_pick_hint"); return; }
         if self.sub_gate().blocked { self.go("subblock"); return; }
         let keep = (self.co.rnc.clone(), self.co.buyer.clone());
         self.co = CheckoutState { method: "CASH".into(), quick_sel: -1, ..Default::default() };
@@ -306,8 +294,9 @@ impl App {
         self.global = v.map(|v| if pct { Discount::Percent(v.min(10_000) as i32) } else { Discount::Amount(v) });
         self.co.payments.clear(); self.co.given = None; self.co.typing.clear(); self.co.quick_sel = -1;
     }
-    pub fn can_finish(&self) -> bool { !self.cart.is_empty() && self.rnc_ok() && (self.remaining() == 0 || !self.cash_short()) }
+    pub fn can_finish(&self) -> bool { self.can_charge() && self.rnc_ok() && (self.remaining() == 0 || !self.cash_short()) }
     pub fn finish(&mut self) -> Result<String> {
+        if !self.can_charge() { self.toast = self.t("tax_pick_hint"); anyhow::bail!(self.t("tax_pick_hint")); }
         if self.sub_gate().blocked { self.go("subblock"); anyhow::bail!(self.t("sub_blocked_title")); }
         let tot = self.totals();
         let mut all = self.co.payments.clone();
@@ -413,22 +402,28 @@ impl App {
             let it = l.item_id.as_ref().and_then(|id| self.items.iter().find(|i| &i.id == id));
             let (photo, art) = (it.and_then(|i| i.image.clone()), it.and_then(|i| i.art.clone()));
             let units = l.unit == "UND" && !l.is_open_amount;
+            let tax = if !l.tax_chosen { 0 } else { match l.tax_class { TaxClass::ItbisStandard => 1, TaxClass::ItbisReduced => 2, TaxClass::ItbisExempt => 4 } };
             CartRow { key: ss(&l.key), desc: ss(&l.description), amount: ss(money::format_rd(if l.price_includes_tax { lt.charge_minor() } else { lt.net_minor })),
                 disc: ss(if lt.shown_discount_minor() > 0 { format!("-{}", money::format_rd(lt.shown_discount_minor())) } else { String::new() }),
                 qty: ss(if units { (l.qty_milli / 1000).to_string() } else { money::format_qty(l.qty_milli) + &if l.unit != "UND" { format!(" {}", l.unit.to_lowercase()) } else { String::new() } }),
-                units, pic: self.pic_art(&l.description, &photo, &art, Shape::Row) }
+                units, pic: self.pic_art(&l.description, &photo, &art, Shape::Row), tax, missing: !l.tax_chosen }
         }).collect();
         pos.set_cart(model(rows));
         pos.set_cart_count(self.cart.len() as i32);
         pos.set_discount_text(ss(if tot.discount_minor > 0 { format!("-{}", money::format_rd(tot.discount_minor)) } else { String::new() }));
-        pos.set_subtotal_text(ss(money::format_rd(tot.taxable_minor() + tot.exempt_minor)));
+        pos.set_subtotal_text(ss(money::format_rd(tot.net_before_itbis_minor())));
         let on_off = |on: bool, v: i64| if on { format!("+{}", money::format_rd(v)) } else { money::format_rd(0) };
-        pos.set_itbis_on(self.itbis_on); pos.set_itbis_text(ss(on_off(self.itbis_on, tot.itbis_std_minor)));
-        pos.set_itbis16_on(self.itbis16_on); pos.set_itbis16_text(ss(on_off(self.itbis16_on, tot.itbis_red_minor)));
+        pos.set_itbis18_row(ss(if tot.itbis_std_minor > 0 { self.t("cart_itbis_added") } else { String::new() }));
+        pos.set_itbis18_text(ss(if tot.itbis_std_minor > 0 { format!("+{}", money::format_rd(tot.itbis_std_minor)) } else { String::new() }));
+        pos.set_itbis16_row(ss(if tot.itbis_red_minor > 0 { self.t("cart_itbis16") } else { String::new() }));
+        pos.set_itbis16_text(ss(if tot.itbis_red_minor > 0 { format!("+{}", money::format_rd(tot.itbis_red_minor)) } else { String::new() }));
+        pos.set_exempt_row(ss(if tot.exempt_minor > 0 { self.t("tax_exempt") } else { String::new() }));
+        pos.set_exempt_text(ss(if tot.exempt_minor > 0 { money::format_rd(tot.exempt_minor) } else { String::new() }));
+        pos.set_tax_hint(ss(if !self.cart.is_empty() && !self.can_charge() { self.t("tax_pick_hint") } else { String::new() }));
         pos.set_tip_on(self.tip_on); pos.set_tip_text(ss(on_off(self.tip_on, tot.tip_minor)));
         pos.set_total_text(ss(money::format_rd(tot.total_minor())));
         pos.set_pay_text(ss(format!("{} {}", self.t("charge"), money::format_rd(tot.total_minor()))));
-        pos.set_can_pay(!self.cart.is_empty());
+        pos.set_can_pay(self.can_charge());
         // Checkout
         let co = ui.global::<Co>();
         let rem = self.remaining();
@@ -548,8 +543,10 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
     on!(Pos, on_remove, |a, k: SharedString| { a.set_qty(&k, 0); });
     on!(Pos, on_clear_cart, |a| { a.clear_cart(); });
     on!(Pos, on_toggle_tip, |a| { let on = !a.tip_on; let _ = a.set_tip(on); });
-    on!(Pos, on_toggle_itbis, |a| { let on = !a.itbis_on; a.set_itbis(on); });
-    on!(Pos, on_toggle_itbis16, |a| { let on = !a.itbis16_on; a.set_itbis16(on); });
+    on!(Pos, on_set_line_tax, |a, key: slint::SharedString, code: i32| {
+        let tc = match code { 1 => TaxClass::ItbisStandard, 2 => TaxClass::ItbisReduced, 4 => TaxClass::ItbisExempt, _ => return };
+        a.set_line_tax(key.as_str(), tc);
+    });
     on!(Pos, on_pay, |a| { if !a.cart.is_empty() { a.start_checkout(); } });
     on!(Pos, on_menu, |a| { a.go("menu"); });
     on!(Pos, on_toggle_lang, |a| { let l = if a.lang == "es" { "en" } else { "es" }; a.set_lang(l); });
@@ -618,7 +615,7 @@ pub fn wire(ui: &AppWindow, app: Rc<RefCell<App>>, plat: Plat) {
         let ui = w2.unwrap(); let oa = ui.global::<Oa>();
         if let Some(v) = money::parse_minor(&a.oa_amt).filter(|v| *v > 0) {
             let d = oa.get_desc().trim().to_string(); let desc = if d.is_empty() { a.t("open_amount") } else { d };
-            a.add_open_amount(v, &desc, TaxClass::ItbisStandard); // the sale-level ITBIS switch decides the tax
+            a.add_open_amount(v, &desc);
             oa.set_open(false); oa.set_desc(ss("")); a.oa_amt.clear();
         }
     }); }

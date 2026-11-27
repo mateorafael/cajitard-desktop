@@ -221,13 +221,8 @@ impl App {
         let s = sales::sale(&self.conn, id)?.ok_or_else(|| anyhow::anyhow!("sale not found"))?;
         let q = invoices::detail(&self.conn, id)?.map(|d| d.sale);
         let rows = sales::lines(&self.conn, id)?; let lines = sales::edit_cart(&rows);
-        // Same rate as the sale being corrected: 16% if its taxed lines were canasta básica, 18% if standard, none if exento.
-        let taxed: Vec<_> = rows.iter().filter(|r| r.l("itbis_minor") != 0).collect();
-        let was16 = !taxed.is_empty() && taxed.iter().all(|r| r.s("tax_class") == TaxClass::ItbisReduced.name());
-        self.clear_cart(); self.cart = lines;
+        self.clear_cart(); self.cart = lines; // each line already has its saved 18% / 16% / Exento
         self.tip_waived = self.tip_on && s.l("tip_minor") == 0; // keep the original sale's "para llevar" choice
-        let had_itbis = s.l("itbis_minor") != 0; // same ITBIS choice as the sale being corrected (not saved as the default)
-        self.itbis_on = had_itbis && !was16; self.itbis16_on = had_itbis && was16;
         let label = q.and_then(|q| q.str("encf")).unwrap_or_else(|| money::format_rd(s.l("total_minor") + s.l("tip_minor")));
         self.ops.replacing = Some(Replacing { sale_id: id.into(), label, rnc: s.str("buyer_rnc"), buyer: s.str("buyer_name") });
         self.home();

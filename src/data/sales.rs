@@ -128,7 +128,7 @@ pub fn lines(c: &Connection, id: &str) -> Result<Vec<Row>> { query(c, "SELECT * 
 pub fn payments(c: &Connection, id: &str) -> Result<Vec<Row>> { query(c, "SELECT * FROM payments WHERE sale_id=?", [id]) }
 
 /// "Editar": rebuilds a cart from a saved sale so the corrected sale charges the same per line (discounts folded into the price).
-/// The price is the pre-ITBIS net: the sale-level ITBIS toggle adds the tax back on top (EditCart.fromLines, 0.9.20).
+/// The price is the pre-ITBIS net; each line keeps the tax class saved on that sale (EditCart.fromLines).
 pub fn edit_cart(lines: &[Row]) -> Vec<CartLine> {
     lines.iter().map(|l| {
         let qty = l.l("qty_milli"); let net = l.l("net_minor");
