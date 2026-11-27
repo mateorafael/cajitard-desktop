@@ -443,8 +443,6 @@
 "rcv_ofv_4": "Enter the RNC of the supplier who billed you and the date range (From–To). You can also filter by e-NCF type and commercial approval.",
 "rcv_ofv_how": "To view them:",
 "rcv_ofv_lead": "CajitaRD does not receive the electronic invoices your suppliers send you. You view them in the DGII Oficina Virtual, where the DGII keeps them anyway.",
-"rcv_ofv_urls": "CajitaRD also does not provide internet addresses (URLs) to receive invoices or commercial approvals. If the DGII asks you for them to become an electronic issuer, do not use CajitaRD addresses. Ask your accountant, or use the DGII's free Facturador Gratuito or another provider, for that part.",
-"rcv_ofv_urls_change": "If you already pasted CajitaRD addresses at the DGII, change them in the Oficina Virtual: Facturación Electrónica → Mantenimiento Directorio FE.",
 "rcv_ok": "Received",
 "rcv_rejected": "Not received",
 "rcv_share_xml": "Share XML",

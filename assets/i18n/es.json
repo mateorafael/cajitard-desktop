@@ -443,8 +443,6 @@
 "rcv_ofv_4": "Escribe el RNC del suplidor que te facturó y el rango de fechas (Desde–Hasta). También puedes filtrar por tipo de e-NCF y por aprobación comercial.",
 "rcv_ofv_how": "Para verlas:",
 "rcv_ofv_lead": "CajitaRD no recibe las facturas electrónicas que te mandan tus suplidores. Las ves en la Oficina Virtual de la DGII, donde la DGII las guarda de todos modos.",
-"rcv_ofv_urls": "CajitaRD tampoco da las direcciones de internet (URL) para recibir facturas ni para la aprobación comercial. Si la DGII te las pide para ser emisor electrónico, no uses direcciones de CajitaRD. Pregúntale a tu contador, o usa el Facturador Gratuito de la DGII u otro proveedor, para esa parte.",
-"rcv_ofv_urls_change": "Si ya habías pegado direcciones de CajitaRD en la DGII, cámbialas en la Oficina Virtual: Facturación Electrónica → Mantenimiento Directorio FE.",
 "rcv_ok": "Recibida",
 "rcv_rejected": "No recibida",
 "rcv_share_xml": "Compartir el XML",
