@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
-pub const STEPS: [&str; 13] = ["hola", "nombre", "rnc", "contacto", "itbis", "firma", "archivo", "clave", "numeros", "ambiente", "recibir", "prueba", "listo"];
+pub const STEPS: [&str; 12] = ["hola", "nombre", "rnc", "contacto", "itbis", "firma", "archivo", "clave", "numeros", "ambiente", "prueba", "listo"];
 const CLAVE: usize = 7;
-const TINTS: [u32; 13] = [0x0F6E66, 0x3B5BDB, 0x3B5BDB, 0x3B5BDB, 0xC2410C, 0x7C3AED, 0x7C3AED, 0x7C3AED, 0xBE185D, 0x15803D, 0x0B524C, 0x15803D, 0x15803D];
+const TINTS: [u32; 12] = [0x0F6E66, 0x3B5BDB, 0x3B5BDB, 0x3B5BDB, 0xC2410C, 0x7C3AED, 0x7C3AED, 0x7C3AED, 0xBE185D, 0x15803D, 0x15803D, 0x15803D];
 const URL_KEYS: [&str; 5] = ["recepcion", "recepcionFc", "seed", "validateSeed", "trackStatus"];
 
 /// Answers kept while the owner walks through the steps (WizState).
@@ -60,19 +60,8 @@ impl App {
         self.relay_start();
     }
 
-    pub fn relay_start(&mut self) {
-        if self.bg.relay_stop.is_some() { return; }
-        let (Some(db), Some(url), Some(tok)) = (self.bg.db_path.clone(), repos::setting(&self.conn, "relay.url"), self.certs.secret("relay.token")) else { self.bg.relay_state = None; return };
-        let Ok(signer) = self.certs.signer() else { self.bg.relay_state = None; return };
-        let stop = Arc::new(AtomicBool::new(false));
-        self.bg.relay_stop = Some(stop.clone());
-        std::thread::Builder::new().name("relay".into()).spawn(move || {
-            let Ok(mut c) = db::open(&db) else { return };
-            let my_rnc = repos::business(&c).map(|b| b.rnc);
-            let mut ctx = SessionCtx { conn: &mut c, my_rnc, signer: &signer };
-            relay::run(&url, &tok, &mut ctx, &stop, &|st| post(move |a| a.bg.relay_state = Some(st)));
-        }).ok();
-    }
+    /// Receiving via the relay was removed (supplier e-CF are viewed in the DGII Oficina Virtual).
+    pub fn relay_start(&mut self) { self.bg.relay_state = None; }
     pub fn relay_stop(&mut self) { if let Some(s) = self.bg.relay_stop.take() { s.store(true, Ordering::Relaxed); } }
     pub fn relay_restart(&mut self) { self.relay_stop(); self.relay_start(); }
 }
@@ -108,7 +97,7 @@ fn step_icons(ui: &AppWindow, i: usize) -> Vec<Image> {
         0 => vec![c.get_storefront(), c.get_receipt_long(), c.get_account_balance()], 1 => vec![c.get_storefront(), c.get_badge()], 2 => vec![c.get_badge(), c.get_pin()],
         3 => vec![c.get_place(), c.get_call()], 4 => vec![c.get_receipt_long(), c.get_percent()], 5 => vec![c.get_draw(), c.get_verified_user()],
         6 => vec![c.get_upload_file(), c.get_key()], 7 => vec![c.get_key(), c.get_lock()], 8 => vec![c.get_menu_book(), c.get_numbers()],
-        9 => vec![c.get_sports_soccer(), c.get_emoji_events()], 10 => vec![c.get_inbox(), c.get_link()], 11 => vec![c.get_wifi_tethering(), c.get_check_circle()],
+        9 => vec![c.get_sports_soccer(), c.get_emoji_events()], 10 => vec![c.get_wifi_tethering(), c.get_check_circle()],
         _ => vec![c.get_celebration(), c.get_task_alt()],
     }
 }
@@ -147,7 +136,7 @@ impl App {
         (0..STEPS.len()).map(|i| match i {
             0 => seen(0), 1 => s.business || (!w.get_legal().trim().is_empty() && seen(1)), 2 => s.business || (rnc::usable(&w.get_rnc()) && seen(2)),
             3 | 4 => s.business, 5 => seen(5) || s.certificate || prov, 6 | 7 => s.certificate || prov, 8 => s.ranges, 9 => s.environment,
-            10 => self.bg.relay_state.is_some() || seen(10), 11 => s.tested, _ => s.complete(),
+            10 => s.tested, _ => s.complete(),
         }).collect()
     }
 
@@ -214,23 +203,6 @@ impl App {
             "ambiente" => {
                 next_t = self.t("wz_save_next"); w.set_env(ss(&self.wz.env)); w.set_adv(self.wz.adv);
                 w.set_u_err(model([w.get_u0(), w.get_u1(), w.get_u2(), w.get_u3(), w.get_u4()].iter().map(|u| ss(https_err(self, u))).collect())); }
-            "recibir" => {
-                next_t = self.t(if self.bg.relay_state.is_some() { "wz_next" } else { "wz_skip" });
-                let urls = repos::setting(&self.conn, "relay.urls").and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()).map(|v| relay::parse_urls(&v)).unwrap_or_default();
-                let u = w.get_relay_url().to_string();
-                w.set_paired(!urls.is_empty());
-                w.set_relay_url_err(ss(if !u.is_empty() && !relay::allowed_url(&u) { self.t("relay_url_https") } else { String::new() }));
-                w.set_relay_can(relay::allowed_url(&u) && w.get_relay_code().len() == 8);
-                w.set_relay_busy(self.wz.relay_busy); w.set_relay_msg(ss(&self.wz.relay_msg));
-                let name = repos::setting(&self.conn, "relay.name").unwrap_or(u);
-                w.set_relay_line(ss(format!("✓ {}", i18n::fmt(&self.t("relay_connected"), &[&name]))));
-                let env = self.wz_env();
-                w.set_relay_env(ss(format!("{}: {}", self.t("env_label"), self.t(&format!("env_{env}")))));
-                w.set_relay_urls(model(urls.get(&env.to_lowercase()).map(|x| vec![WzUrl { label: ss(self.t("ep_relay_rec")), value: ss(&x.recepcion) },
-                    WzUrl { label: ss(self.t("ep_relay_apr")), value: ss(&x.aprobacion_comercial) }, WzUrl { label: ss(self.t("ep_relay_auth")), value: ss(&x.autenticacion) }]).unwrap_or_default()));
-                let (st, tone) = match self.bg.relay_state { Some(RelayState::Online) => (self.t("relay_online"), 1), Some(RelayState::Connecting) => (self.t("relay_connecting"), 0),
-                    Some(RelayState::Offline) => (self.t("relay_offline"), 2), Some(RelayState::Unauthorized) => (self.t("relay_unauthorized"), 3), None => (String::new(), 0) };
-                w.set_relay_state(ss(st)); w.set_relay_tone(tone); }
             "prueba" => {
                 w.set_testing(self.wz.testing); w.set_has_test(self.wz.test.is_some());
                 let t = self.wz.test.clone();

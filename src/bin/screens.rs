@@ -169,7 +169,6 @@ fn main() -> anyhow::Result<()> {
     wz.invoke_set_type(31); wz.set_from("1".into()); wz.set_to("200".into()); wz.set_exp("2027-12-31".into()); wz.invoke_changed(); wz.invoke_add_range();
     shot(&window, &out, "36-dgii-numeros.png");
     wz.invoke_next(); shot(&window, &out, "37-dgii-ambiente.png");
-    wz.invoke_next(); shot(&window, &out, "38-dgii-recibir.png");
     wz.invoke_next();
     { let mut a = state.borrow_mut();
       use cajitard::ecf::transport::FiscalTransport;
@@ -178,6 +177,8 @@ fn main() -> anyhow::Result<()> {
     sync(&state); shot(&window, &out, "39-dgii-prueba.png");
     wz.invoke_next(); shot(&window, &out, "40-dgii-listo.png");
     wz.invoke_finish();
+
+    ui.global::<Mn>().invoke_back(); pos.invoke_menu(); mn.invoke_open("received_invoices".into()); shot(&window, &out, "38-recibidas-ofv.png"); ui.global::<Ex>().invoke_back();
 
     // 43) printer with a business logo (the logo also goes on the receipt below)
     state.borrow().save_logo(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/img/logo_fg.png")))?;

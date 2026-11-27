@@ -50,32 +50,7 @@ impl App {
                         sub: ss(format!("{} · {}: {}{}", f::local_time(&r.s("created_at")), self.t("attempts"), r.l("attempts"), r.str("last_error").map(|e| format!(" · {e}")).unwrap_or_default())),
                         can_retry: ["FAILED_RETRYABLE", "DEAD", "REJECTED"].contains(&state.as_str()) } }).collect()));
             }
-            "received" | "received_detail" => {
-                let (txt, tone) = match self.bg.relay_state {
-                    Some(RelayState::Online) => (self.t("relay_online"), 3), Some(RelayState::Connecting) => (self.t("relay_connecting"), 1),
-                    Some(RelayState::Offline) => (self.t("relay_offline"), 4), Some(RelayState::Unauthorized) => (self.t("relay_unauthorized"), 2), None => (String::new(), 1) };
-                ex.set_relay_text(ss(txt)); ex.set_relay_tone(tone); ex.set_relay_none(self.bg.relay_state.is_none());
-                let list = received::list(&self.conn, 500);
-                let month = chrono::Utc::now().with_timezone(&f::DR).format("%Y-%m").to_string();
-                let this: Vec<&Row> = list.iter().filter(|r| r.l("estado") == 0 && chrono::DateTime::parse_from_rfc3339(&r.s("received_at")).is_ok_and(|d| d.with_timezone(&f::DR).format("%Y-%m").to_string() == month)).collect();
-                ex.set_rcv_month(ss(i18n::fmt(&self.t("rcv_month"), &[&this.len().to_string()])));
-                ex.set_rcv_total(ss(rd(this.iter().map(|r| r.l("monto_total_minor")).sum())));
-                ex.set_rcv(model(list.iter().map(|r| { let name = r.str("razon_social_emisor");
-                    RcvV { id: ss(r.s("id")), initial: ss(name.clone().unwrap_or_else(|| "?".into()).trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into())),
-                        name: ss(name.unwrap_or_else(|| format!("{} {}", self.t("rcv_supplier"), r.str("rnc_emisor").unwrap_or_default()))),
-                        sub: ss([r.str("encf"), Some(f::local_time(&r.s("received_at")))].into_iter().flatten().collect::<Vec<_>>().join(" · ")),
-                        ok: r.l("estado") == 0, late: r.l("late") == 1, amount: ss(r.long("monto_total_minor").map(rd).unwrap_or_else(|| "—".into())) } }).collect()));
-                if let Some(x) = st.rcv_id.as_ref().and_then(|id| list.iter().find(|r| &r.s("id") == id)) {
-                    ex.set_d_title(ss(x.str("encf").unwrap_or_else(|| self.t("received_invoices"))));
-                    ex.set_d_name(ss(x.str("razon_social_emisor").unwrap_or_else(|| "—".into())));
-                    ex.set_d_ok(x.l("estado") == 0); ex.set_d_late(x.l("late") == 1);
-                    ex.set_d_motivo(ss(self.t(&format!("rcv_motivo_{}", x.l("motivo")))));
-                    let line = |l: String, v: Option<String>| L2 { l: ss(l), r: ss(v.unwrap_or_else(|| "—".into())), big: false, tone: 0 };
-                    ex.set_d_lines(model(vec![line("RNC".into(), x.str("rnc_emisor")), line("e-NCF".into(), x.str("encf")), line(self.t("rcv_date"), x.str("fecha_emision")),
-                        line(self.t("rcv_arrived"), Some(f::local_time(&x.s("received_at")))), line("ITBIS".into(), x.long("itbis_minor").map(money::format_rd))]));
-                    ex.set_d_total(ss(x.long("monto_total_minor").map(rd).unwrap_or_else(|| "—".into())));
-                }
-            }
+            "received" => {}   // static: CajitaRD does not receive e-CF (see ui/extras.slint RecibidasScreen)
             _ => {}
         }
     }

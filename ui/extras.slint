@@ -107,36 +107,31 @@ export component QueueScreen inherits Rectangle {
     }
 }
 
+component OfvStep inherits HorizontalLayout {
+    in property <string> n; in property <string> text;
+    padding-top: 6px; padding-bottom: 6px;
+    Text { width: 28px; text: root.n; font-size: 18px; font-weight: 700; color: C.primary; }
+    Text { horizontal-stretch: 1; text: root.text; font-size: 18px; color: C.ink; wrap: word-wrap; }
+}
+
 export component RecibidasScreen inherits Rectangle {
     background: C.bg;
     VerticalLayout {
         BackBar { title: T.t("received_invoices"); back => { Ex.back(); } }
-        if Ex.relay-text != "": Rectangle { height: 44px; background: Tone.c(Ex.relay-tone);
-            Text { x: 16px; text: Ex.relay-text; color: white; font-size: 18px; font-weight: 700; vertical-alignment: center; } }
-        if Ex.rcv.length == 0: VerticalLayout { vertical-stretch: 1; alignment: center; padding: 32px; spacing: 20px;
-            HorizontalLayout { alignment: center; Rectangle { width: 120px; height: 120px; border-radius: 60px; background: C.primary-soft;
-                Ico { source: Icons.move-to-inbox; tint: C.primary; width: 64px; height: 64px; } } }
-            Text { text: T.t("rcv_empty"); font-size: 21px; color: C.ink; horizontal-alignment: center; wrap: word-wrap; }
-            if Ex.relay-none: HorizontalLayout { alignment: center; Bubble { text: T.t("relay_connect_cta"); clicked => { Ex.connect(); } } } }
-        if Ex.rcv.length > 0: Flickable { vertical-stretch: 1; content-height: rc.preferred-height + 32px;
-            rc := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 12px;
+        Flickable { vertical-stretch: 1; content-height: ofv.preferred-height + 32px;
+            ofv := VerticalLayout { x: 16px; y: 16px; width: parent.width - 32px; alignment: start; spacing: 12px;
+                HorizontalLayout { alignment: center; Rectangle { width: 88px; height: 88px; border-radius: 44px; background: C.primary-soft;
+                    Ico { source: Icons.move-to-inbox; tint: C.primary; width: 48px; height: 48px; } } }
+                Text { text: T.t("rcv_ofv_lead"); font-size: 20px; font-weight: 600; color: C.ink; wrap: word-wrap; }
                 Card {
-                    Text { text: Ex.rcv-month; font-size: 18px; color: C.muted; }
-                    Text { text: Ex.rcv-total; font-size: 34px; font-weight: 800; color: C.ink; }
-                    Para { text: T.t("rcv_keep"); color: C.muted; font-size: 16px; } }
-                for r in Ex.rcv: Rectangle { min-height: 104px; border-radius: C.card; background: ra.has-hover ? C.primary-soft : C.paper; border-width: 1px; border-color: C.line;
-                    drop-shadow-blur: 3px; drop-shadow-color: #00000014; drop-shadow-offset-y: 1px;
-                    ra := TouchArea { clicked => { Ex.open-rcv(r.id); } mouse-cursor: pointer; }
-                    HorizontalLayout { padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 16px; spacing: 16px;
-                        Rectangle { width: 56px; height: 56px; y: (parent.height - self.height) / 2; border-radius: 28px; background: r.ok ? C.primary-soft : #FDE7E5;
-                            Text { text: r.initial; font-size: 24px; font-weight: 800; color: r.ok ? C.primary : C.danger; } }
-                        VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 2px;
-                            Text { text: r.name; font-size: 21px; font-weight: 700; color: C.ink; overflow: elide; }
-                            Text { text: r.sub; font-size: 17px; color: C.muted; overflow: elide; }
-                            HorizontalLayout { spacing: 8px; padding-top: 6px; alignment: start;
-                                Pill { text: r.ok ? T.t("rcv_ok") : T.t("rcv_rejected"); fill: r.ok ? C.ok : C.danger; }
-                                if r.late: Pill { text: T.t("rcv_late"); fill: C.warn; } } }
-                        Text { text: r.amount; font-size: 24px; font-weight: 800; color: C.ink; vertical-alignment: center; } } }
+                    Text { text: T.t("rcv_ofv_how"); font-size: 20px; font-weight: 700; color: C.ink; }
+                    OfvStep { n: "1."; text: T.t("rcv_ofv_1"); }
+                    OfvStep { n: "2."; text: T.t("rcv_ofv_2"); }
+                    OfvStep { n: "3."; text: T.t("rcv_ofv_3"); }
+                    OfvStep { n: "4."; text: T.t("rcv_ofv_4"); }
+                }
+                Para { text: T.t("rcv_ofv_urls"); color: C.muted; }
+                Para { text: T.t("rcv_ofv_urls_change"); color: C.muted; }
             } }
     }
 }
