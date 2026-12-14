@@ -1,3 +1,6 @@
+# Jobs only run while the repository is public (free Actions minutes): a private repo has no Actions budget
+# (spending limit $0 on purpose), and its runs failed with "recent account payments have failed". Run `cargo test`
+# locally before pushing while it is private.
 # Lean on purpose (private repo minutes): Linux tests on every push (1x); Windows (2x) on tags/manual; macOS (10x) only on release tags.
 name: ci
 on:
@@ -21,7 +24,7 @@ env:
 
 jobs:
   test:
-    if: github.ref_type == 'branch'
+    if: github.ref_type == 'branch' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +35,7 @@ jobs:
         env: { ECF_ORACLE_REQUIRED: "1" }
 
   windows:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && !github.event.repository.private
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -71,7 +74,7 @@ jobs:
         with: { name: windows, path: dist/*, retention-days: 14 }
 
   mac:
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.mac)
+    if: (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.mac)) && !github.event.repository.private
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -109,7 +112,7 @@ jobs:
         with: { name: mac, path: dist/*.dmg, retention-days: 14 }
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !github.event.repository.private
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
